@@ -74,7 +74,7 @@ Unload ==
     /\ ~stopped
     /\ stopped' = TRUE /\ state' = "Idle" /\ token' = FALSE
     /\ runExec' = 0 /\ cleanExec' = 0 /\ queue' = <<>>
-    /\ UNCHANGED <<permits>>
+    /\ permits' = CAP
 
 Next == Start \/ Clean \/ Cancel \/ FinishRun \/ MaintDone \/ WorkerTake \/ WorkerMiss \/ WorkerDrop \/ Unload
 

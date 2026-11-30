@@ -23,6 +23,7 @@ inductive RunState
   | idle
   | running
   | cancelling
+  | maintenance
   deriving DecidableEq, Repr
 
 open RunState
@@ -44,6 +45,22 @@ inductive Step : M → M → Prop
       Step m { m with st := idle, runner := 0 }
   | take {m : M} (h : m.queueLen > 0) :
       Step m { m with runner := 1, queueLen := m.queueLen - 1 }
+
+/-- 维护态转移（修复 F2）：Idle -> Maintenance -> Idle。 -/
+inductive MaintStep : M → M → Prop
+  | enter {m : M} (h : m.st = idle) : MaintStep m { m with st := maintenance }
+  | leave {m : M} (h : m.st = maintenance) : MaintStep m { m with st := idle }
+
+/-- **T-7（维护与运行互斥）**：维护转移只在 Idle 与 Maintenance 之间，永不经过 Running。 -/
+theorem maint_never_running {m m' : M} (h : MaintStep m m') :
+    m'.st ≠ running := by
+  cases h with
+  | enter _ => simp
+  | leave _ => simp
+
+/-- **T-8（维护期不持 runner）**：维护转移不改变 runner 数。 -/
+theorem maint_keeps_runner {m m' : M} (h : MaintStep m m') : m'.runner = m.runner := by
+  cases h <;> rfl
 
 /-- 初始状态。 -/
 def init (cap : ℕ) : M := { st := idle, runner := 0, queueLen := 0, cap := cap }
