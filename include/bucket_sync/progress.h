@@ -1,0 +1,133 @@
+#pragma once
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <string_view>
+
+namespace bucket_sync
+{
+
+enum class SyncState : std::uint8_t
+{
+    Idle = 0,
+    Running,
+    Cancelling,
+    Paused,
+    Completed,
+    Failed,
+};
+
+[[nodiscard]] inline std::string_view ToString(SyncState state) noexcept
+{
+    switch (state)
+    {
+    case SyncState::Idle: return "idle";
+    case SyncState::Running: return "running";
+    case SyncState::Cancelling: return "cancelling";
+    case SyncState::Paused: return "paused";
+    case SyncState::Completed: return "completed";
+    case SyncState::Failed: return "failed";
+    }
+    return "unknown";
+}
+
+struct ProgressSnapshot
+{
+    SyncState state = SyncState::Idle;
+    std::uint64_t bytes_total = 0;
+    std::uint64_t bytes_done = 0;
+    std::uint64_t files_total = 0;
+    std::uint64_t files_done = 0;
+    std::uint64_t current_file = 0; // 0-based
+    std::uint64_t speed_bytes_per_second = 0;
+
+    [[nodiscard]] double Percent() const noexcept
+    {
+        if (bytes_total == 0)
+            return 0.0;
+        return static_cast<double>(bytes_done) * 100.0 /
+               static_cast<double>(bytes_total);
+    }
+};
+
+// Lock-free progress view: workers update counters, the game thread only reads
+// a snapshot. No allocation, no locks, safe from any thread.
+class ProgressTracker
+{
+public:
+    void Reset() noexcept
+    {
+        state_.store(static_cast<std::uint8_t>(SyncState::Idle), std::memory_order_relaxed);
+        bytes_total_.store(0, std::memory_order_relaxed);
+        bytes_done_.store(0, std::memory_order_relaxed);
+        files_total_.store(0, std::memory_order_relaxed);
+        files_done_.store(0, std::memory_order_relaxed);
+        current_file_.store(0, std::memory_order_relaxed);
+        started_ = std::chrono::steady_clock::now();
+    }
+
+    void Begin(std::uint64_t bytes_total, std::uint64_t files_total) noexcept
+    {
+        bytes_total_.store(bytes_total, std::memory_order_relaxed);
+        files_total_.store(files_total, std::memory_order_relaxed);
+        bytes_done_.store(0, std::memory_order_relaxed);
+        files_done_.store(0, std::memory_order_relaxed);
+        current_file_.store(0, std::memory_order_relaxed);
+        started_ = std::chrono::steady_clock::now();
+        SetState(SyncState::Running);
+    }
+
+    void SetState(SyncState state) noexcept
+    {
+        state_.store(static_cast<std::uint8_t>(state), std::memory_order_relaxed);
+    }
+
+    void AddBytes(std::uint64_t bytes) noexcept
+    {
+        bytes_done_.fetch_add(bytes, std::memory_order_relaxed);
+    }
+
+    void FileStarted(std::uint64_t index) noexcept
+    {
+        current_file_.store(index, std::memory_order_relaxed);
+    }
+
+    void FileFinished() noexcept
+    {
+        files_done_.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    [[nodiscard]] ProgressSnapshot Snapshot() const noexcept
+    {
+        ProgressSnapshot snapshot;
+        snapshot.state = static_cast<SyncState>(state_.load(std::memory_order_relaxed));
+        snapshot.bytes_total = bytes_total_.load(std::memory_order_relaxed);
+        snapshot.bytes_done = bytes_done_.load(std::memory_order_relaxed);
+        snapshot.files_total = files_total_.load(std::memory_order_relaxed);
+        snapshot.files_done = files_done_.load(std::memory_order_relaxed);
+        snapshot.current_file = current_file_.load(std::memory_order_relaxed);
+
+        const auto elapsed = std::chrono::steady_clock::now() - started_;
+        const auto seconds =
+            std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
+        if (seconds > 0)
+        {
+            snapshot.speed_bytes_per_second =
+                snapshot.bytes_done * 1000u /
+                static_cast<std::uint64_t>(seconds);
+        }
+        return snapshot;
+    }
+
+private:
+    std::atomic<std::uint8_t> state_{static_cast<std::uint8_t>(SyncState::Idle)};
+    std::atomic<std::uint64_t> bytes_total_{0};
+    std::atomic<std::uint64_t> bytes_done_{0};
+    std::atomic<std::uint64_t> files_total_{0};
+    std::atomic<std::uint64_t> files_done_{0};
+    std::atomic<std::uint64_t> current_file_{0};
+    std::chrono::steady_clock::time_point started_{std::chrono::steady_clock::now()};
+};
+
+} // namespace bucket_sync

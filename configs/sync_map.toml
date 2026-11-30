@@ -1,0 +1,13 @@
+# sync_map.toml —— 默认位于 left4dead2/addons/，由 [sync].map 指定
+# dest 相对于 [sync].root；不允许 ".." 逃逸；同名文件按更新覆盖。
+# 带宽限制不在插件内，由服务器/网络层负责。
+
+[[files]]
+key = "maps/c1m1_hotel.vpk"
+dest = "left4dead2/addons/c1m1_hotel.vpk"
+sync = true    # false 可跳过该条目，不必注释
+# sha256 = "..."   # 可选
+
+[[files]]
+key = "maps/stu_campus_08.vpk"
+dest = "left4dead2/addons/stu_campus_08.vpk"

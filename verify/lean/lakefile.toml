@@ -1,0 +1,6 @@
+name = "bucket_sync_verify"
+defaultTargets = ["BucketSync"]
+srcDir = "."
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"

@@ -1,0 +1,27 @@
+# bucket_sync.toml —— 复制到 addons/sourcemod/configs/
+# 显式值 > 环境变量 > 默认值；${ENV} 由环境变量展开。
+
+[sync]
+# 根目录固定为 V社游戏根目录（srcds 所在目录），不可配置
+map = "left4dead2/addons/sync_map.toml"
+threads = 2
+chunk_size = 8388608
+buffer_chunks = 8
+idle_seconds = 120
+verify_sha256 = true
+retries = 3
+retry_backoff_ms = 1000
+slow_chunk_ms = 30000
+stall_seconds = 120
+
+[storage]
+# s3 | webdav
+type = "s3"
+endpoint = "https://s3.example.com"
+region = "us-east-1"
+bucket = "l4d2-assets"
+path_style = true
+timeout_seconds = 120
+io_timeout_seconds = 60
+access_key = "${BUCKET_ACCESS_KEY}"
+secret_key = "${BUCKET_SECRET_KEY}"
