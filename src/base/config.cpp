@@ -1,4 +1,5 @@
 #include "bucket_sync/config.h"
+#include "bucket_sync/url_codec.h"
 
 #include <toml.hpp>
 
@@ -228,6 +229,28 @@ std::optional<SyncConfig> LoadConfig(const std::filesystem::path &path,
         return std::nullopt;
     config.options.map = *map;
 
+    auto key_encoding = ResolveString(*sync, "key_encoding", "BUCKET_SYNC_KEY_ENCODING",
+                                      false, "raw", error);
+    if (!key_encoding)
+        return std::nullopt;
+    if (*key_encoding != "url" && *key_encoding != "raw")
+    {
+        error.message = "[sync].key_encoding must be 'url' or 'raw'";
+        return std::nullopt;
+    }
+    config.options.key_encoding = *key_encoding;
+
+    auto filename_encoding = ResolveString(
+        *sync, "filename_encoding", "BUCKET_SYNC_FILENAME_ENCODING", false, "url", error);
+    if (!filename_encoding)
+        return std::nullopt;
+    if (*filename_encoding != "url" && *filename_encoding != "raw")
+    {
+        error.message = "[sync].filename_encoding must be 'url' or 'raw'";
+        return std::nullopt;
+    }
+    config.options.filename_encoding = *filename_encoding;
+
     auto threads = ResolveUint(*sync, "threads", "BUCKET_SYNC_THREADS", 2, error);
     if (!threads)
         return std::nullopt;
@@ -366,7 +389,8 @@ std::optional<SyncConfig> LoadConfig(const std::filesystem::path &path,
     const std::filesystem::path map_path = config.options.map.is_absolute()
                                                ? config.options.map
                                                : game_root / config.options.map;
-    auto files = LoadSyncMap(map_path, error);
+    auto files = LoadSyncMap(map_path, error, config.options.key_encoding,
+                             config.options.filename_encoding);
     if (!files)
         return std::nullopt;
     config.files = std::move(*files);
@@ -374,7 +398,9 @@ std::optional<SyncConfig> LoadConfig(const std::filesystem::path &path,
 }
 
 std::optional<std::vector<SyncEntry>> LoadSyncMap(const std::filesystem::path &path,
-                                                  ConfigError &error)
+                                                  ConfigError &error,
+                                                  std::string_view key_encoding,
+                                                  std::string_view filename_encoding)
 {
     auto table = ParseFile(path, error);
     if (!table)
@@ -412,12 +438,34 @@ std::optional<std::vector<SyncEntry>> LoadSyncMap(const std::filesystem::path &p
             error.message = "[[files]].key must be an object key, not a URL";
             return std::nullopt;
         }
+        if (key_encoding == "url")
+        {
+            std::string decoded;
+            std::string decode_error;
+            if (!DecodeUrlKey(*key, decoded, decode_error))
+            {
+                error.message = "[[files]].key URL decode failed: " + decode_error;
+                return std::nullopt;
+            }
+            *key = std::move(decoded);
+        }
 
         auto dest = (*entry)["dest"].value<std::string>();
         if (!dest || dest->empty())
         {
             error.message = "[[files]].dest is required";
             return std::nullopt;
+        }
+        if (filename_encoding == "url")
+        {
+            std::string decoded;
+            std::string decode_error;
+            if (!DecodeUrlKey(*dest, decoded, decode_error))
+            {
+                error.message = "[[files]].dest URL decode failed: " + decode_error;
+                return std::nullopt;
+            }
+            *dest = std::move(decoded);
         }
 
         const std::filesystem::path relative(*dest);
@@ -427,23 +475,28 @@ std::optional<std::vector<SyncEntry>> LoadSyncMap(const std::filesystem::path &p
             error.message = "[[files]].dest must be a relative path inside root";
             return std::nullopt;
         }
-        if (!seen_keys.insert(*key).second)
-        {
-            error.message = "duplicate object key in sync map: " + *key;
-            return std::nullopt;
-        }
-        if (!seen_dests.insert(relative.lexically_normal().string()).second)
-        {
-            error.message = "duplicate dest in sync map: " + *dest;
-            return std::nullopt;
-        }
-
         SyncEntry item;
         item.key = *key;
         item.dest = relative;
 
         if (auto sync = (*entry)["sync"].value<bool>())
             item.sync = *sync;
+
+        // Only enabled entries race for a target. A disabled historical entry
+        // sharing the same dest must not block the whole map.
+        if (item.sync)
+        {
+            if (!seen_keys.insert(*key).second)
+            {
+                error.message = "duplicate enabled key in sync map: " + *key;
+                return std::nullopt;
+            }
+            if (!seen_dests.insert(relative.lexically_normal().string()).second)
+            {
+                error.message = "duplicate enabled dest in sync map: " + *dest;
+                return std::nullopt;
+            }
+        }
 
         if (auto sha = (*entry)["sha256"].value<std::string>())
         {
@@ -453,6 +506,71 @@ std::optional<std::vector<SyncEntry>> LoadSyncMap(const std::filesystem::path &p
                 return std::nullopt;
             }
             item.sha256 = *sha;
+        }
+
+        auto optional_uint = [&](std::string_view name, std::uint64_t &out) {
+            const auto node = (*entry)[std::string(name)];
+            if (!node)
+                return true;
+            const auto value = node.value<std::int64_t>();
+            if (!value || *value < 0)
+            {
+                error.message = "[[files]]." + std::string(name) +
+                                " must be a non-negative integer";
+                return false;
+            }
+            out = static_cast<std::uint64_t>(*value);
+            return true;
+        };
+
+        std::uint64_t number = 0;
+        if (!optional_uint("chunk_size", number))
+            return std::nullopt;
+        if (number > 0)
+        {
+            if (number > 512ull * 1024 * 1024)
+            {
+                error.message = "[[files]].chunk_size exceeds 512 MiB";
+                return std::nullopt;
+            }
+            item.chunk_size = number;
+        }
+        number = 0;
+        if (!optional_uint("threads", number))
+            return std::nullopt;
+        if (number > 0)
+        {
+            if (number > 64)
+            {
+                error.message = "[[files]].threads must be <= 64";
+                return std::nullopt;
+            }
+            item.threads = static_cast<unsigned>(number);
+        }
+        number = 0;
+        if (!optional_uint("buffer_chunks", number))
+            return std::nullopt;
+        if (number > 0)
+        {
+            if (number > 64)
+            {
+                error.message = "[[files]].buffer_chunks must be <= 64";
+                return std::nullopt;
+            }
+            item.buffer_chunks = static_cast<unsigned>(number);
+        }
+        const bool has_retries = (*entry)["retries"].value<std::int64_t>().has_value();
+        number = 0;
+        if (!optional_uint("retries", number))
+            return std::nullopt;
+        if (has_retries)
+        {
+            if (number > 10)
+            {
+                error.message = "[[files]].retries must be <= 10";
+                return std::nullopt;
+            }
+            item.retries = static_cast<unsigned>(number);
         }
 
         entries.push_back(std::move(item));

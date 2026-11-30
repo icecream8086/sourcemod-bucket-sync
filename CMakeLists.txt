@@ -107,9 +107,16 @@ add_library(bucket_sync_core STATIC
     src/base/backend.cpp
     src/base/sha256.cpp
     src/base/vpk.cpp
+    src/base/state_store.cpp
+    src/base/url_codec.cpp
     src/base/downloader.cpp
+    third_party/ada/ada.cpp
     third_party/sha-ni/sha256_x86.cpp)
-target_include_directories(bucket_sync_core SYSTEM PRIVATE third_party/sha-ni)
+target_include_directories(bucket_sync_core SYSTEM PRIVATE
+    third_party/sha-ni
+    third_party/ada)
+set_source_files_properties(third_party/ada/ada.cpp
+    PROPERTIES COMPILE_OPTIONS "-Wno-error")
 target_compile_definitions(bucket_sync_core PUBLIC _FILE_OFFSET_BITS=64)
 target_include_directories(bucket_sync_core PUBLIC include)
 target_include_directories(bucket_sync_core SYSTEM PRIVATE
@@ -157,6 +164,11 @@ if(TEMPLATE_BUILD_TESTS)
     target_link_libraries(bucket_sync_vpk_tests PRIVATE bucket_sync_core)
     template_warnings(bucket_sync_vpk_tests)
     add_test(NAME bucket_sync_vpk COMMAND bucket_sync_vpk_tests)
+
+    add_executable(bucket_sync_state_tests tests/test_state_store.cpp)
+    target_link_libraries(bucket_sync_state_tests PRIVATE bucket_sync_core)
+    template_warnings(bucket_sync_state_tests)
+    add_test(NAME bucket_sync_state COMMAND bucket_sync_state_tests)
 
     add_executable(bucket_sync_result_tests tests/test_result.cpp)
     target_link_libraries(bucket_sync_result_tests PRIVATE bucket_sync_core)

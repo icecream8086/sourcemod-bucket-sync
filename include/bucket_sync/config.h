@@ -37,7 +37,10 @@ struct SyncOptions
     // Filled by the SourceMod host from Path_Game's parent (srcds directory).
     // Never read from the TOML config.
     std::filesystem::path root;
+    std::filesystem::path state_path; // runtime-only idempotency manifest
     std::filesystem::path map = "sync_map.toml";
+    std::string key_encoding = "raw";     // OpenDAL handles object-key escaping
+    std::string filename_encoding = "url"; // decode %XX in dest filenames
     unsigned threads = 2;
     std::uint64_t chunk_size = 8u * 1024u * 1024u;
     unsigned buffer_chunks = 8; // fixed pool; total = chunk_size * buffer_chunks
@@ -55,6 +58,12 @@ struct SyncEntry
     std::filesystem::path dest; // relative to SyncOptions::root
     std::optional<std::string> sha256;
     bool sync = true;           // false = keep the entry but skip it
+
+    // Optional per-map overrides for the global [sync] settings.
+    std::optional<std::uint64_t> chunk_size;
+    std::optional<unsigned> threads;
+    std::optional<unsigned> buffer_chunks;
+    std::optional<unsigned> retries;
 };
 
 struct SyncConfig
@@ -77,7 +86,9 @@ struct SyncConfig
 // Reads the sync map (TOML with [[files]] entries) and validates destinations
 // against root (relative, no '..' escape).
 [[nodiscard]] std::optional<std::vector<SyncEntry>> LoadSyncMap(
-    const std::filesystem::path &path, ConfigError &error);
+    const std::filesystem::path &path, ConfigError &error,
+    std::string_view key_encoding = "raw",
+    std::string_view filename_encoding = "url");
 
 // Single-pass ${VAR} expansion. Missing variables are an error.
 [[nodiscard]] std::optional<std::string> ExpandEnvironment(std::string_view input,

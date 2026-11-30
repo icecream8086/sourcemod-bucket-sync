@@ -166,3 +166,27 @@ GPL-3.0 (matches the SourceMod/Anne ecosystem). Vendored headers keep their
 upstream licenses.
 
 See `verify/README.md` for what Z3 proves and what it does not.
+
+
+## 细粒度控制
+
+单张地图可覆盖全局 `[sync]`：
+
+```toml
+[[files]]
+key = "maps/big.vpk"
+dest = "left4dead2/addons/big.vpk"
+chunk_size = 16777216
+threads = 4
+buffer_chunks = 4
+retries = 5
+```
+
+命令：
+
+```text
+sync map <key[,key]> # 只同步一张或多张
+sync status [key]    # 只查看一张
+sync clean [key]     # 只清理一张的断点
+sync prune [key]     # 只删除一张的正式文件
+```

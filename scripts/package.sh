@@ -35,6 +35,8 @@ mkdir -p "$stage/addons/sourcemod/extensions" \
          "$stage/addons/sourcemod/configs"
 : > "$stage/addons/sourcemod/extensions/bucket_sync.autoload"
 
+bash "$here/scripts/check_native_abi.sh"
+
 echo "== building 32-bit extension"
 out="$work/build"
 mkdir -p "$out"

@@ -3,10 +3,15 @@
 # 带宽限制不在插件内，由服务器/网络层负责。
 
 [[files]]
-key = "maps/c1m1_hotel.vpk"
+key = "maps/c1m1_hotel.vpk"  # key 原样；dest 可写 %20
 dest = "left4dead2/addons/c1m1_hotel.vpk"
 sync = true    # false 可跳过该条目，不必注释
 # sha256 = "..."   # 可选
+# 可选：仅对这张地图覆盖全局 [sync] 设置
+# chunk_size = 16777216
+# threads = 4
+# buffer_chunks = 4
+# retries = 5
 
 [[files]]
 key = "maps/stu_campus_08.vpk"

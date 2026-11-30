@@ -13,14 +13,18 @@ public Plugin myinfo =
 };
 
 native int BucketSync_Start(int force);
+native int BucketSync_StartKey(int force, const char[] key);
 native int BucketSync_Cancel();
 native int BucketSync_Status(char[] buffer, int maxlen);
 native int BucketSync_Reload();
 native int BucketSync_HasPlayers();
 native int BucketSync_Clean();
+native int BucketSync_CleanKey(const char[] key);
 native int BucketSync_FileCount();
+native int BucketSync_FileIndex(const char[] key);
 native int BucketSync_FileStatus(int index, char[] buffer, int maxlen);
 native int BucketSync_Prune();
+native int BucketSync_PruneKey(const char[] key);
 native int BucketSync_LastError(char[] buffer, int maxlen);
 
 public void OnPluginStart()
@@ -44,15 +48,28 @@ public Action Command_Sync(int client, int args)
 Action HandleSync(int client, int args, bool server_console)
 {
     char arg[32];
+    char arg2[512];
     GetCmdArg(1, arg, sizeof(arg));
+    GetCmdArg(2, arg2, sizeof(arg2));
+    // SourceMod splits on spaces; rejoin the remaining tokens so object keys
+    // like "maps/map_Monte Grande City2.vpk" survive.
+    for (int i = 3; i <= args; ++i)
+    {
+        char part[256];
+        GetCmdArg(i, part, sizeof(part));
+        StrCat(arg2, sizeof(arg2), " ");
+        StrCat(arg2, sizeof(arg2), part);
+    }
 
     if (StrEqual(arg, "help", false) || StrEqual(arg, "?", false))
     {
         ReplyToCommand(client, "[bucket-sync] sync           - start when empty");
         ReplyToCommand(client, "[bucket-sync] sync force     - ignore empty/idle gate");
+        ReplyToCommand(client, "[bucket-sync] sync map <key[,key...]> - sync one or more configured maps");
+        ReplyToCommand(client, "[bucket-sync] sync status [key] - overall + per-map status");
         ReplyToCommand(client, "[bucket-sync] sync cancel    - stop and keep partial files");
-        ReplyToCommand(client, "[bucket-sync] sync clean     - remove .part/.bitmap of configured files");
-        ReplyToCommand(client, "[bucket-sync] sync prune     - remove already-downloaded target files");
+        ReplyToCommand(client, "[bucket-sync] sync clean [key] - remove .part/.bitmap of configured files");
+        ReplyToCommand(client, "[bucket-sync] sync prune [key] - remove already-downloaded target files");
         ReplyToCommand(client, "[bucket-sync] sync status    - overall + per-map status");
         ReplyToCommand(client, "[bucket-sync] sync help      - this text");
         ReplyToCommand(client, "[bucket-sync] config: addons/sourcemod/configs/bucket_sync.toml");
@@ -68,7 +85,7 @@ Action HandleSync(int client, int args, bool server_console)
 
     if (StrEqual(arg, "clean", false) || StrEqual(arg, "cleanup", false))
     {
-        int queued = BucketSync_Clean();
+        int queued = arg2[0] != '\0' ? BucketSync_CleanKey(arg2) : BucketSync_Clean();
         if (queued < 0)
             ReplyToCommand(client, "[bucket-sync] clean refused: sync is running");
         else
@@ -78,11 +95,30 @@ Action HandleSync(int client, int args, bool server_console)
 
     if (StrEqual(arg, "prune", false))
     {
-        int queued = BucketSync_Prune();
+        int queued = arg2[0] != '\0' ? BucketSync_PruneKey(arg2) : BucketSync_Prune();
         if (queued < 0)
             ReplyToCommand(client, "[bucket-sync] prune refused: sync is running");
         else
             ReplyToCommand(client, "[bucket-sync] prune queued; see server log");
+        return Plugin_Handled;
+    }
+
+    if (StrEqual(arg, "map", false))
+    {
+        if (arg2[0] == '\0')
+        {
+            ReplyToCommand(client, "[bucket-sync] usage: sync map <key[,key...]>");
+            return Plugin_Handled;
+        }
+        int result = BucketSync_StartKey(0, arg2);
+        if (result == 1)
+            ReplyToCommand(client, "[bucket-sync] started map(s): %s", arg2);
+        else if (result == 2)
+            ReplyToCommand(client, "[bucket-sync] already running");
+        else if (result == 0)
+            ReplyToCommand(client, "[bucket-sync] refused: players are on the server (use sync force)");
+        else
+            ReplyToCommand(client, "[bucket-sync] start failed; check the server log");
         return Plugin_Handled;
     }
 
@@ -103,11 +139,25 @@ Action HandleSync(int client, int args, bool server_console)
         PrintStatus(client);
         char line[512];
         int count = BucketSync_FileCount();
-        for (int i = 0; i < count; ++i)
+        int only = arg2[0] != '\0' ? BucketSync_FileIndex(arg2) : -1;
+        if (arg2[0] != '\0' && only < 0)
+        {
+            ReplyToCommand(client, "[bucket-sync] no configured map matches '%s'", arg2);
+        }
+        else if (only >= 0)
         {
             line[0] = '\0';
-            if (BucketSync_FileStatus(i, line, sizeof(line)) != 0)
+            if (BucketSync_FileStatus(only, line, sizeof(line)) != 0)
                 ReplyToCommand(client, "%s", line);
+        }
+        else
+        {
+            for (int i = 0; i < count; ++i)
+            {
+                line[0] = '\0';
+                if (BucketSync_FileStatus(i, line, sizeof(line)) != 0)
+                    ReplyToCommand(client, "%s", line);
+            }
         }
         char error[256];
         error[0] = '\0';

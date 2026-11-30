@@ -39,8 +39,7 @@ std::size_t ChunkPool::Available()
 }
 
 WorkerPool::WorkerPool(unsigned threads, std::size_t queue_capacity)
-    : queue_(queue_capacity == 0 ? 1 : queue_capacity),
-      available_(static_cast<std::ptrdiff_t>(queue_capacity == 0 ? 1 : queue_capacity))
+    : capacity_(queue_capacity == 0 ? 1 : queue_capacity)
 {
     const unsigned count = threads == 0 ? 1 : threads;
     workers_.reserve(count);
@@ -56,18 +55,24 @@ WorkerPool::~WorkerPool()
 
 bool WorkerPool::TrySubmit(Task task)
 {
-    if (!task || stop_.load(std::memory_order_relaxed))
+    if (!task)
         return false;
-    if (!queue_.try_enqueue(std::move(task)))
+    std::lock_guard lock(mutex_);
+    if (stop_.load(std::memory_order_relaxed) || queue_.size() >= capacity_)
         return false;
-    available_.release();
+    queue_.push_back(std::move(task));
+    wake_.notify_one();
     return true;
 }
 
 void WorkerPool::RequestStop()
 {
-    stop_.store(true, std::memory_order_relaxed);
+    {
+        std::lock_guard lock(mutex_);
+        stop_.store(true, std::memory_order_relaxed);
+    }
     token_.RequestCancel();
+    wake_.notify_all();
 }
 
 void WorkerPool::Join()
@@ -81,29 +86,29 @@ void WorkerPool::Join()
 
 std::size_t WorkerPool::QueueSize() const
 {
-    return queue_.size_approx();
+    std::lock_guard lock(mutex_);
+    return queue_.size();
 }
 
 void WorkerPool::Run()
 {
-    while (!stop_.load(std::memory_order_relaxed))
+    while (true)
     {
-        if (!available_.try_acquire_for(std::chrono::milliseconds(100)))
-            continue;
-
         Task task;
-        if (!queue_.try_dequeue(task))
         {
-            available_.release();
-            continue;
+            std::unique_lock lock(mutex_);
+            wake_.wait_for(lock, std::chrono::milliseconds(100), [this] {
+                return stop_.load(std::memory_order_relaxed) || !queue_.empty();
+            });
+            if (stop_.load(std::memory_order_relaxed))
+                return;
+            if (queue_.empty())
+                continue;
+            task = std::move(queue_.front());
+            queue_.pop_front();
         }
-
-        if (stop_.load(std::memory_order_relaxed) || token_.IsCancelled())
-        {
-            available_.release();
+        if (token_.IsCancelled())
             continue;
-        }
-
         task(token_);
     }
 }

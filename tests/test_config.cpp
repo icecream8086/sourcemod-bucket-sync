@@ -111,6 +111,10 @@ int main()
 [[files]]
 key = "maps/a.vpk"
 dest = "addons/a.vpk"
+chunk_size = 2097152
+threads = 1
+buffer_chunks = 2
+retries = 0
 
 # another comment
 [[files]]
@@ -157,6 +161,84 @@ sync = false
     config = bucket_sync::LoadConfig(config_path, root, error);
     Check(!config.has_value(), "invalid TOML rejected");
     Check(error.line > 0, "TOML error has line number");
+
+    // Object keys stay raw (OpenDAL escapes them); dest filenames are
+    // URL-decoded by default so config can write %20 instead of a literal
+    // space without producing a "%20" file on disk.
+    WriteFile(map_path, R"(
+[[files]]
+key = "maps/map%20Monte%20Grande%20City2.vpk"
+dest = "left4dead2/addons/map%20Monte%20Grande%20City2.vpk"
+)");
+    WriteFile(config_path, ConfigText());
+    SetEnv("TEST_ACCESS_KEY", "x");
+    config = bucket_sync::LoadConfig(config_path, root, error);
+    Check(config.has_value(), "URL-encoded filename accepted");
+    if (config)
+    {
+        Check(config->files[0].key == "maps/map%20Monte%20Grande%20City2.vpk",
+              "object key stays raw");
+        Check(config->files[0].dest ==
+                  "left4dead2/addons/map Monte Grande City2.vpk",
+              "dest filename decoded");
+    }
+
+    WriteFile(map_path, R"(
+[[files]]
+key = "maps/raw.vpk"
+dest = "addons/bad%ZZ.vpk"
+)");
+    config = bucket_sync::LoadConfig(config_path, root, error);
+    Check(!config.has_value(), "invalid filename URL escape rejected");
+
+    // Object keys and dest paths may contain spaces (TOML quoted strings).
+    WriteFile(map_path, R"(
+[[files]]
+key = "maps/map_Monte Grande City2.vpk"
+dest = "left4dead2/addons/map Monte Grande City2.vpk"
+)");
+    WriteFile(config_path, ConfigText());
+    SetEnv("TEST_ACCESS_KEY", "x");
+    config = bucket_sync::LoadConfig(config_path, root, error);
+    Check(config.has_value(), "key/dest with spaces is accepted");
+    if (config)
+    {
+        Check(config->files[0].key == "maps/map_Monte Grande City2.vpk",
+              "key spaces preserved");
+        Check(config->files[0].dest ==
+                  "left4dead2/addons/map Monte Grande City2.vpk",
+              "dest spaces preserved");
+    }
+
+    // A disabled historical entry may share a dest with the enabled one.
+    WriteFile(map_path, R"(
+[[files]]
+key = "old.vpk"
+dest = "addons/target.vpk"
+sync = false
+
+[[files]]
+key = "new.vpk"
+dest = "addons/target.vpk"
+sync = true
+)");
+    WriteFile(config_path, ConfigText());
+    SetEnv("TEST_ACCESS_KEY", "x");
+    config = bucket_sync::LoadConfig(config_path, root, error);
+    Check(config.has_value(), "disabled duplicate dest is allowed");
+
+    // Two enabled entries must not race for one target.
+    WriteFile(map_path, R"(
+[[files]]
+key = "a.vpk"
+dest = "addons/target.vpk"
+
+[[files]]
+key = "b.vpk"
+dest = "addons/target.vpk"
+)");
+    config = bucket_sync::LoadConfig(config_path, root, error);
+    Check(!config.has_value(), "enabled duplicate dest is rejected");
 
     // Path traversal in dest is rejected.
     WriteFile(map_path, R"(

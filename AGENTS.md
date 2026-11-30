@@ -100,3 +100,9 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 5. 重复轮子先评估 header-only 库，符合 32 位/GLIBC/许可证再 vendor。
 
 审计清单见 `docs/MODERN-CPP-AUDIT.md`。
+
+## Native 字符串参数
+
+`char[]` native 参数是 SourcePawn 本地地址，**禁止** `reinterpret_cast<char *>(params[N])`；
+统一用 `bucket_sync::NativeString(context, params[N])`（内部 `LocalToPhysAddr`）。
+`scripts/check_native_abi.sh` 会在打包前扫描并拒绝直接强转。

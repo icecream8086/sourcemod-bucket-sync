@@ -1,7 +1,9 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <cstddef>
+#include <deque>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -10,9 +12,6 @@
 #include <thread>
 #include <vector>
 
-#include <concurrentqueue.h>
-
-#include <semaphore>
 
 namespace bucket_sync
 {
@@ -54,7 +53,7 @@ public:
 private:
     std::size_t chunk_size_;
     std::size_t chunk_count_;
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
     std::vector<std::unique_ptr<std::byte[]>> free_;
 };
 
@@ -87,8 +86,12 @@ private:
 
     CancellationToken token_;
     std::atomic<bool> stop_{false};
-    moodycamel::ConcurrentQueue<Task> queue_;
-    std::counting_semaphore<1048576> available_;
+    // One mutex + condition variable owns queue/stop; no separate permit
+    // counter that can drift and make idle workers spin.
+    mutable std::mutex mutex_;
+    std::condition_variable wake_;
+    std::deque<Task> queue_;
+    std::size_t capacity_;
     std::vector<std::jthread> workers_;
 };
 

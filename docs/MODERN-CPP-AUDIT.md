@@ -54,3 +54,10 @@
 3. worker 不直接调用 SourceMod/引擎 API，只写 AsyncLog/队列；
 4. 线程共享状态必须 mutex/atomic 且注释所有权；
 5. 能用 header-only 轮子就不手写；引入前先评估 32 位/GLIBC/许可证。
+
+
+## Ada（URL 编解码）
+
+`third_party/ada` 用于 `[sync].filename_encoding = "url"`（默认）：`dest` 文件名先做
+百分号解码，再落到本地路径；对象 key 保持 raw，由 OpenDAL 负责 HTTP 转义。
+`key_encoding`/`filename_encoding` 都可设为 `"raw"` 保留字面 `%XX`。

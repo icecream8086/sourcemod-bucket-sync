@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cerrno>
+#include <limits>
 #include <cstring>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -102,8 +103,8 @@ std::size_t PruneDownloadedFiles(const SyncConfig &config, std::string &error)
 ChunkedDownloader::ChunkedDownloader(StorageBackend &backend, const SyncConfig &config,
                                      ProgressTracker &progress,
                                      const CancellationToken &token, LogFn logger)
-    : backend_(backend), config_(config), progress_(progress), token_(token),
-      logger_(std::move(logger))
+    : backend_(backend), config_(config), state_(config.options.state_path),
+      progress_(progress), token_(token), logger_(std::move(logger))
 {
 }
 
@@ -279,6 +280,13 @@ bool VerifyBitmapAgainstDigests(int fd, const std::vector<ChunkDigest> &digests,
 
 bool ChunkedDownloader::Run(std::string &error)
 {
+    if (state_.HasPath())
+    {
+        std::string state_error;
+        if (!state_.Load(state_error))
+            Log("state manifest ignored: " + state_error);
+    }
+
     std::vector<std::uint64_t> sizes;
     sizes.reserve(config_.files.size());
     std::uint64_t total_bytes = 0;
@@ -321,11 +329,42 @@ bool ChunkedDownloader::Run(std::string &error)
     return true;
 }
 
+bool ChunkedDownloader::ResolveOptions(const SyncEntry &entry, SyncOptions &options,
+                                       std::string &error) const
+{
+    options = config_.options;
+    if (entry.chunk_size)
+        options.chunk_size = *entry.chunk_size;
+    if (entry.threads)
+        options.threads = *entry.threads;
+    if (entry.buffer_chunks)
+        options.buffer_chunks = *entry.buffer_chunks;
+    if (entry.retries)
+        options.retries = *entry.retries;
+
+    constexpr std::uint64_t kMaxBufferBytes = 512ull * 1024 * 1024;
+    if (options.chunk_size == 0 || options.chunk_size > kMaxBufferBytes ||
+        options.threads == 0 || options.threads > 64 ||
+        options.buffer_chunks == 0 || options.buffer_chunks > 64 ||
+        options.chunk_size >
+            std::numeric_limits<std::size_t>::max() / options.buffer_chunks ||
+        options.chunk_size * options.buffer_chunks > kMaxBufferBytes)
+    {
+        error = "invalid per-map buffer options for " + entry.key;
+        return false;
+    }
+    return true;
+}
+
 bool ChunkedDownloader::DownloadFile(const SyncEntry &entry, std::uint64_t index,
                                      std::string &error)
 {
+    SyncOptions options;
+    if (!ResolveOptions(entry, options, error))
+        return false;
+
     const std::string &key = entry.key;
-    const std::filesystem::path target = config_.options.root / entry.dest;
+    const std::filesystem::path target = options.root / entry.dest;
     const std::filesystem::path part = std::filesystem::path(target.string() + ".part");
     const std::filesystem::path bitmap_path =
         std::filesystem::path(part.string() + ".bitmap");
@@ -342,23 +381,33 @@ bool ChunkedDownloader::DownloadFile(const SyncEntry &entry, std::uint64_t index
     progress_.FileStarted(index);
     const auto file_start = std::chrono::steady_clock::now();
     Log("file start key=" + key + " size=" + std::to_string(info.size) +
-        " chunks=" + std::to_string((info.size + config_.options.chunk_size - 1) /
-                                    config_.options.chunk_size));
+        " chunks=" + std::to_string((info.size + options.chunk_size - 1) /
+                                    options.chunk_size));
 
-    if (entry.sha256 && std::filesystem::exists(target, ec))
+    if (std::filesystem::exists(target, ec))
     {
         std::string hash_error;
         const std::string existing = Sha256::FileHex(PathString(target), hash_error);
-        if (hash_error.empty() && existing == *entry.sha256)
+        if (hash_error.empty())
         {
-            progress_.AddBytes(info.size);
-            progress_.FileFinished();
-            Log("file skipped (sha match) key=" + key);
-            return true;
+            const std::string dest_key = entry.dest.lexically_normal().string();
+            const bool expected_match = entry.sha256 && existing == *entry.sha256;
+            const bool state_match =
+                state_.HasPath() &&
+                state_.Match(dest_key, key, info.size, existing);
+            if (expected_match || state_match)
+            {
+                progress_.AddBytes(info.size);
+                progress_.FileFinished();
+                Log(std::string("file skipped (") +
+                    (expected_match ? "sha match" : "state match") +
+                    ") key=" + key);
+                return true;
+            }
         }
     }
 
-    const std::uint64_t chunk_size = config_.options.chunk_size;
+    const std::uint64_t chunk_size = options.chunk_size;
     const std::uint64_t chunks = (info.size + chunk_size - 1) / chunk_size;
 
     std::vector<std::uint8_t> bitmap;
@@ -407,7 +456,7 @@ bool ChunkedDownloader::DownloadFile(const SyncEntry &entry, std::uint64_t index
     }
 
     ChunkPool buffers(static_cast<std::size_t>(chunk_size),
-                      config_.options.buffer_chunks);
+                      options.buffer_chunks);
     std::atomic<std::uint64_t> next{0};
     std::atomic<bool> failed{false};
     std::mutex error_mutex;
@@ -421,7 +470,7 @@ bool ChunkedDownloader::DownloadFile(const SyncEntry &entry, std::uint64_t index
     std::atomic<bool> finished{false};
 
     const unsigned workers = std::max(
-        1u, std::min<unsigned>(config_.options.threads,
+        1u, std::min<unsigned>(options.threads,
                                static_cast<unsigned>(std::max<std::uint64_t>(chunks, 1))));
 
     auto worker = [&]() {
@@ -451,7 +500,7 @@ bool ChunkedDownloader::DownloadFile(const SyncEntry &entry, std::uint64_t index
             const std::uint64_t length = std::min(chunk_size, info.size - offset);
             std::string read_error;
             bool read_ok = false;
-            const unsigned attempts = config_.options.retries + 1;
+            const unsigned attempts = options.retries + 1;
             for (unsigned attempt = 0; attempt < attempts; ++attempt)
             {
                 if (token_.IsCancelled() || failed.load(std::memory_order_relaxed))
@@ -468,7 +517,7 @@ bool ChunkedDownloader::DownloadFile(const SyncEntry &entry, std::uint64_t index
                 if (read_ok)
                 {
                     if (chunk_ms.count() >= static_cast<long long>(
-                                                config_.options.slow_chunk_ms))
+                                                options.slow_chunk_ms))
                     {
                         Log("slow chunk key=" + key + " off=" +
                             std::to_string(offset) + " len=" +
@@ -483,7 +532,7 @@ bool ChunkedDownloader::DownloadFile(const SyncEntry &entry, std::uint64_t index
                     std::to_string(chunk_ms.count()) + " err=" + read_error);
                 if (attempt + 1 < attempts)
                 {
-                    const unsigned backoff = config_.options.retry_backoff_ms *
+                    const unsigned backoff = options.retry_backoff_ms *
                                              (attempt + 1);
                     std::this_thread::sleep_for(std::chrono::milliseconds(backoff));
                 }
@@ -550,9 +599,9 @@ bool ChunkedDownloader::DownloadFile(const SyncEntry &entry, std::uint64_t index
 
     std::jthread monitor([&]() {
         const auto stall_ns =
-            std::chrono::seconds(config_.options.stall_seconds);
+            std::chrono::seconds(options.stall_seconds);
         auto last_stall = std::chrono::steady_clock::now() -
-                          std::chrono::seconds(config_.options.stall_seconds);
+                          std::chrono::seconds(options.stall_seconds);
         while (!finished.load(std::memory_order_relaxed))
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(500));
@@ -612,7 +661,7 @@ bool ChunkedDownloader::DownloadFile(const SyncEntry &entry, std::uint64_t index
         return false;
     }
     Log("file hash key=" + key + " sha256=" + actual_hash);
-    if (config_.options.verify_sha256 && entry.sha256 && actual_hash != *entry.sha256)
+    if (options.verify_sha256 && entry.sha256 && actual_hash != *entry.sha256)
     {
         std::filesystem::remove(bitmap_path, ec);
         std::filesystem::remove(digest_path, ec);
@@ -644,6 +693,14 @@ bool ChunkedDownloader::DownloadFile(const SyncEntry &entry, std::uint64_t index
     }
     std::filesystem::remove(bitmap_path, ec);
     std::filesystem::remove(digest_path, ec);
+    if (state_.HasPath())
+    {
+        state_.Update(entry.dest.lexically_normal().string(), key, info.size,
+                      actual_hash);
+        std::string state_error;
+        if (!state_.Save(state_error))
+            Log("state manifest save failed: " + state_error);
+    }
     progress_.FileFinished();
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - file_start);

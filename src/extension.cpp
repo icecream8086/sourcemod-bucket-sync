@@ -10,8 +10,11 @@
 #include "bucket_sync/progress.h"
 #include "bucket_sync/progress_bar.h"
 #include "template_ext/async_log.h"
+#include "bucket_sync/native_args.h"
 
 #include <atomic>
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <filesystem>
 #include <string_view>
@@ -29,6 +32,34 @@ namespace
 class BucketSyncExtension;
 extern BucketSyncExtension g_Extension;
 extern sp_nativeinfo_t g_Natives[];
+
+namespace
+{
+
+std::vector<std::string> ParseKeyList(std::string_view input)
+{
+    std::vector<std::string> keys;
+    std::size_t start = 0;
+    while (start <= input.size())
+    {
+        const std::size_t comma = input.find(',', start);
+        const std::size_t end = comma == std::string_view::npos ? input.size() : comma;
+        std::size_t first = start;
+        std::size_t last = end;
+        while (first < last && std::isspace(static_cast<unsigned char>(input[first])))
+            ++first;
+        while (last > first && std::isspace(static_cast<unsigned char>(input[last - 1])))
+            --last;
+        if (last > first)
+            keys.emplace_back(input.substr(first, last - first));
+        if (comma == std::string_view::npos)
+            break;
+        start = comma + 1;
+    }
+    return keys;
+}
+
+} // namespace
 
 class BucketSyncExtension final : public SDKExtension, public IClientListener
 {
@@ -48,6 +79,10 @@ public:
         (void)late;
 
         BuildConfigPath();
+        char state_path[PLATFORM_MAX_PATH];
+        g_pSM->BuildPath(Path_SM, state_path, sizeof(state_path),
+                         "data/bucket_sync_state.json");
+        state_path_ = state_path;
         char game_path[PLATFORM_MAX_PATH];
         g_pSM->BuildPath(Path_Game, game_path, sizeof(game_path), "");
         // BuildPath may return a directory with a trailing separator; strip it
@@ -112,13 +147,13 @@ public:
         players_.OnClientDisconnected();
     }
 
-    cell_t Clean()
+    cell_t Clean(std::string filter = {})
     {
         std::lock_guard lock(state_mutex_);
         if (state_ != RunState::Idle || !worker_pool_)
             return -1;
         state_ = RunState::Maintenance;
-        const bool queued = worker_pool_->TrySubmit([this](CancellationToken &) {
+        const bool queued = worker_pool_->TrySubmit([this, filter](CancellationToken &) {
             SyncConfig config;
             if (!TakeConfig(config) && !LoadConfigSync())
             {
@@ -130,6 +165,10 @@ public:
                 FinishRun();
                 return;
             }
+            if (!filter.empty())
+                std::erase_if(config.files, [&filter](const SyncEntry &entry) {
+                    return entry.key != filter;
+                });
             std::string clean_error;
             const std::size_t removed = CleanupPartialFiles(config, clean_error);
             if (!clean_error.empty())
@@ -148,6 +187,11 @@ public:
 
     cell_t Start(bool force)
     {
+        return StartFiltered(force, {});
+    }
+
+    cell_t StartFiltered(bool force, std::vector<std::string> filters)
+    {
         std::lock_guard lock(state_mutex_);
         if (state_ != RunState::Idle)
             return 2;
@@ -162,7 +206,7 @@ public:
         run_token_ = std::make_shared<CancellationToken>();
         const std::shared_ptr<CancellationToken> token = run_token_;
 
-        if (!worker_pool_->TrySubmit([this, token](CancellationToken &) {
+        if (!worker_pool_->TrySubmit([this, token, filters = std::move(filters)](CancellationToken &) {
                 SyncConfig config;
                 if (!TakeConfig(config) && !LoadConfigSync())
                 {
@@ -175,6 +219,27 @@ public:
                     progress_.SetState(SyncState::Failed);
                     FinishRun();
                     return;
+                }
+                if (!filters.empty())
+                {
+                    std::erase_if(config.files, [&filters](const SyncEntry &entry) {
+                        return std::find(filters.begin(), filters.end(), entry.key) ==
+                               filters.end();
+                    });
+                    if (config.files.empty())
+                    {
+                        std::string joined;
+                        for (const auto &filter : filters)
+                        {
+                            if (!joined.empty())
+                                joined += ",";
+                            joined += filter;
+                        }
+                        DiagError("no map matched: " + joined);
+                        progress_.SetState(SyncState::Failed);
+                        FinishRun();
+                        return;
+                    }
                 }
                 RunSync(*token, config);
                 FinishRun();
@@ -209,6 +274,21 @@ public:
     {
         std::lock_guard lock(config_mutex_);
         return config_ ? static_cast<cell_t>(config_->files.size()) : 0;
+    }
+
+    cell_t FileIndex(const char *key)
+    {
+        if (key == nullptr)
+            return -1;
+        std::lock_guard lock(config_mutex_);
+        if (!config_)
+            return -1;
+        for (std::size_t i = 0; i < config_->files.size(); ++i)
+        {
+            if (config_->files[i].key == key)
+                return static_cast<cell_t>(i);
+        }
+        return -1;
     }
 
     cell_t FileStatus(cell_t index, char *buffer, std::size_t maxlen)
@@ -252,13 +332,13 @@ public:
         return 1;
     }
 
-    cell_t Prune()
+    cell_t Prune(std::string filter = {})
     {
         std::lock_guard lock(state_mutex_);
         if (state_ != RunState::Idle || !worker_pool_)
             return -1;
         state_ = RunState::Maintenance;
-        const bool queued = worker_pool_->TrySubmit([this](CancellationToken &) {
+        const bool queued = worker_pool_->TrySubmit([this, filter](CancellationToken &) {
             SyncConfig config;
             if (!TakeConfig(config) && !LoadConfigSync())
             {
@@ -270,6 +350,10 @@ public:
                 FinishRun();
                 return;
             }
+            if (!filter.empty())
+                std::erase_if(config.files, [&filter](const SyncEntry &entry) {
+                    return entry.key != filter;
+                });
             std::string prune_error;
             const std::size_t removed = PruneDownloadedFiles(config, prune_error);
             if (!prune_error.empty())
@@ -410,15 +494,26 @@ public:
         return g_Extension.Start(params[1] != 0);
     }
 
+    static cell_t Native_StartKey(IPluginContext *context, const cell_t *params)
+    {
+        const char *keys = NativeString(context, params[2]);
+        auto parsed = ParseKeyList(keys ? keys : "");
+        if (parsed.empty())
+            return -1;
+        return g_Extension.StartFiltered(params[1] != 0, std::move(parsed));
+    }
+
     static cell_t Native_Cancel(IPluginContext *, const cell_t *)
     {
         g_Extension.CancelCurrent();
         return 1;
     }
 
-    static cell_t Native_Status(IPluginContext *, const cell_t *params)
+    static cell_t Native_Status(IPluginContext *context, const cell_t *params)
     {
-        char *buffer = reinterpret_cast<char *>(params[1]);
+        char *buffer = NativeString(context, params[1]);
+        if (buffer == nullptr)
+            return 0;
         const std::size_t maxlen = static_cast<std::size_t>(params[2]);
         g_Extension.Status(buffer, maxlen);
         return 1;
@@ -427,6 +522,12 @@ public:
     static cell_t Native_Clean(IPluginContext *, const cell_t *)
     {
         return g_Extension.Clean();
+    }
+
+    static cell_t Native_CleanKey(IPluginContext *context, const cell_t *params)
+    {
+        const char *key = NativeString(context, params[1]);
+        return g_Extension.Clean(key ? key : "");
     }
 
     static cell_t Native_Reload(IPluginContext *, const cell_t *)
@@ -449,9 +550,17 @@ public:
         return g_Extension.FileCount();
     }
 
-    static cell_t Native_FileStatus(IPluginContext *, const cell_t *params)
+    static cell_t Native_FileIndex(IPluginContext *context, const cell_t *params)
     {
-        char *buffer = reinterpret_cast<char *>(params[2]);
+        const char *key = NativeString(context, params[1]);
+        return g_Extension.FileIndex(key ? key : "");
+    }
+
+    static cell_t Native_FileStatus(IPluginContext *context, const cell_t *params)
+    {
+        char *buffer = NativeString(context, params[2]);
+        if (buffer == nullptr)
+            return 0;
         return g_Extension.FileStatus(
             params[1], buffer, static_cast<std::size_t>(params[3]));
     }
@@ -461,15 +570,24 @@ public:
         return g_Extension.Prune();
     }
 
-    static cell_t Native_LastError(IPluginContext *, const cell_t *params)
+    static cell_t Native_PruneKey(IPluginContext *context, const cell_t *params)
     {
-        char *buffer = reinterpret_cast<char *>(params[1]);
+        const char *key = NativeString(context, params[1]);
+        return g_Extension.Prune(key ? key : "");
+    }
+
+    static cell_t Native_LastError(IPluginContext *context, const cell_t *params)
+    {
+        char *buffer = NativeString(context, params[1]);
+        if (buffer == nullptr)
+            return 0;
         g_Extension.LastError(buffer, static_cast<std::size_t>(params[2]));
         return 1;
     }
 
 private:
     std::filesystem::path config_path_;
+    std::filesystem::path state_path_;
     std::filesystem::path game_root_;
     std::mutex config_mutex_;
     std::mutex log_mutex_;
@@ -486,14 +604,18 @@ private:
 
 sp_nativeinfo_t g_Natives[] = {
     {"BucketSync_Start", BucketSyncExtension::Native_Start},
+    {"BucketSync_StartKey", BucketSyncExtension::Native_StartKey},
     {"BucketSync_Cancel", BucketSyncExtension::Native_Cancel},
     {"BucketSync_Status", BucketSyncExtension::Native_Status},
     {"BucketSync_Reload", BucketSyncExtension::Native_Reload},
     {"BucketSync_Clean", BucketSyncExtension::Native_Clean},
+    {"BucketSync_CleanKey", BucketSyncExtension::Native_CleanKey},
     {"BucketSync_HasPlayers", BucketSyncExtension::Native_Players},
     {"BucketSync_FileCount", BucketSyncExtension::Native_FileCount},
+    {"BucketSync_FileIndex", BucketSyncExtension::Native_FileIndex},
     {"BucketSync_FileStatus", BucketSyncExtension::Native_FileStatus},
     {"BucketSync_Prune", BucketSyncExtension::Native_Prune},
+    {"BucketSync_PruneKey", BucketSyncExtension::Native_PruneKey},
     {"BucketSync_LastError", BucketSyncExtension::Native_LastError},
     {nullptr, nullptr},
 };

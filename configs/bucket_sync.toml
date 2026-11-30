@@ -4,6 +4,10 @@
 [sync]
 # 根目录固定为 V社游戏根目录（srcds 所在目录），不可配置
 map = "left4dead2/addons/sync_map.toml"
+# 对象 key 原样交给 OpenDAL（它自己处理 HTTP 编码）
+key_encoding = "raw"
+# dest 文件名默认按 URL 编码读取（%20 -> 空格）；raw 表示不转换
+filename_encoding = "url"
 threads = 2
 chunk_size = 8388608
 buffer_chunks = 8
