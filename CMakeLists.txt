@@ -106,6 +106,7 @@ add_library(bucket_sync_core STATIC
     src/base/config.cpp
     src/base/backend.cpp
     src/base/sha256.cpp
+    src/base/vpk.cpp
     src/base/downloader.cpp
     third_party/sha-ni/sha256_x86.cpp)
 target_include_directories(bucket_sync_core SYSTEM PRIVATE third_party/sha-ni)
@@ -151,6 +152,11 @@ if(TEMPLATE_BUILD_TESTS)
     template_warnings(smoke_edge)
     add_test(NAME smoke_edge COMMAND smoke_edge)
     set_tests_properties(smoke_edge PROPERTIES LABELS "smoke;isa")
+
+    add_executable(bucket_sync_vpk_tests tests/test_vpk.cpp)
+    target_link_libraries(bucket_sync_vpk_tests PRIVATE bucket_sync_core)
+    template_warnings(bucket_sync_vpk_tests)
+    add_test(NAME bucket_sync_vpk COMMAND bucket_sync_vpk_tests)
 
     add_executable(bucket_sync_result_tests tests/test_result.cpp)
     target_link_libraries(bucket_sync_result_tests PRIVATE bucket_sync_core)

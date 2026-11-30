@@ -170,6 +170,75 @@ int main()
         return Fail("cancel accepted");
 
     {
+        // Crash-consistency resume: bitmap + chunk digests must be trusted
+        // only after the chunk bytes are re-hashed.
+        const auto resume_root = std::filesystem::temp_directory_path() /
+                                 ("bucket_sync_resume_" + std::to_string(std::rand()));
+        std::filesystem::create_directories(resume_root / "addons");
+        const auto part = resume_root / "addons/a.bin.part";
+        {
+            std::ofstream out(part, std::ios::binary | std::ios::trunc);
+            out.write(content.data(), 8);
+        }
+        {
+            std::ofstream out(resume_root / "addons/a.bin.part.bitmap",
+                              std::ios::binary | std::ios::trunc);
+            // Deliberately lose the second bitmap bit: the digest for chunk 1
+            // survived, so recovery must rebuild it instead of re-downloading.
+            const std::array<unsigned char, 5> bits{1, 0, 0, 0, 0};
+            out.write(reinterpret_cast<const char *>(bits.data()), bits.size());
+        }
+        {
+            std::ofstream out(resume_root / "addons/a.bin.part.sha256",
+                              std::ios::binary | std::ios::trunc);
+            out.write("BSH1", 4);
+            const auto write64 = [&out](std::uint64_t v) {
+                for (int i = 0; i < 8; ++i)
+                {
+                    const auto b = static_cast<unsigned char>(v & 0xff);
+                    out.write(reinterpret_cast<const char *>(&b), 1);
+                    v >>= 8;
+                }
+            };
+            write64(4);
+            write64(5);
+            for (int chunk = 0; chunk < 5; ++chunk)
+            {
+                std::array<std::byte, 32> digest{};
+                if (chunk < 2)
+                {
+                    digest = bucket_sync::Sha256::Hash(std::span<const std::byte>(
+                        reinterpret_cast<const std::byte *>(content.data() + chunk * 4),
+                        4));
+                }
+                out.write(reinterpret_cast<const char *>(digest.data()), digest.size());
+            }
+        }
+
+        bucket_sync::SyncConfig resume_config = config;
+        resume_config.options.root = resume_root;
+        resume_config.files[0].sha256 = entry.sha256;
+        bucket_sync::ProgressTracker resume_progress;
+        bucket_sync::CancellationToken resume_token;
+        bucket_sync::ChunkedDownloader resume_downloader(
+            backend, resume_config, resume_progress, resume_token);
+        std::string resume_error;
+        if (!resume_downloader.Run(resume_error))
+        {
+            std::cerr << "resume error: " << resume_error << "\n";
+            return Fail("resume download failed");
+        }
+        if (ReadAll(resume_root / "addons/a.bin") != content)
+            return Fail("resume content mismatch");
+        if (std::filesystem::exists(part) ||
+            std::filesystem::exists(resume_root / "addons/a.bin.part.bitmap") ||
+            std::filesystem::exists(resume_root / "addons/a.bin.part.sha256"))
+            return Fail("resume sidecars left behind");
+        std::error_code remove_ec;
+        std::filesystem::remove_all(resume_root, remove_ec);
+    }
+
+    {
         std::string prune_error;
         const std::size_t removed =
             bucket_sync::PruneDownloadedFiles(config, prune_error);

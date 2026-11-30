@@ -1,0 +1,93 @@
+#include "bucket_sync/vpk.h"
+
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace
+{
+void Push32(std::vector<std::uint8_t> &v, std::uint32_t x)
+{
+    v.push_back(static_cast<std::uint8_t>(x));
+    v.push_back(static_cast<std::uint8_t>(x >> 8));
+    v.push_back(static_cast<std::uint8_t>(x >> 16));
+    v.push_back(static_cast<std::uint8_t>(x >> 24));
+}
+void Push16(std::vector<std::uint8_t> &v, std::uint16_t x)
+{
+    v.push_back(static_cast<std::uint8_t>(x));
+    v.push_back(static_cast<std::uint8_t>(x >> 8));
+}
+void PushStr(std::vector<std::uint8_t> &v, const char *s)
+{
+    while (*s)
+        v.push_back(static_cast<std::uint8_t>(*s++));
+    v.push_back(0);
+}
+bool Write(const std::filesystem::path &p, const std::vector<std::uint8_t> &v)
+{
+    std::ofstream out(p, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char *>(v.data()),
+              static_cast<std::streamsize>(v.size()));
+    return static_cast<bool>(out);
+}
+} // namespace
+
+int main()
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "bucket_vpk_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir);
+    const fs::path good = dir / "good.vpk";
+
+    std::vector<std::uint8_t> tree;
+    PushStr(tree, "txt");
+    PushStr(tree, "root");
+    PushStr(tree, "a");
+    Push32(tree, 0);      // crc
+    Push16(tree, 0);      // preload
+    Push16(tree, 0x7fff); // embedded
+    Push32(tree, 0);      // offset
+    Push32(tree, 3);      // length
+    Push16(tree, 0xffff);
+
+    std::vector<std::uint8_t> vpk;
+    Push32(vpk, 0x55aa1234);
+    Push32(vpk, 1);
+    Push32(vpk, static_cast<std::uint32_t>(tree.size()));
+    vpk.insert(vpk.end(), tree.begin(), tree.end());
+    vpk.push_back('a');
+    vpk.push_back('b');
+    vpk.push_back('c');
+    if (!Write(good, vpk))
+        return 1;
+
+    std::string error;
+    if (!bucket_sync::ValidateVpk(good, error))
+    {
+        std::cerr << "valid VPK rejected: " << error << "\n";
+        return 1;
+    }
+
+    const fs::path truncated = dir / "truncated.vpk";
+    std::vector<std::uint8_t> bad = vpk;
+    bad.pop_back();
+    bad.pop_back();
+    bad.pop_back();
+    if (!Write(truncated, bad))
+        return 1;
+    if (bucket_sync::ValidateVpk(truncated, error))
+    {
+        std::cerr << "truncated VPK accepted\n";
+        return 1;
+    }
+
+    fs::remove_all(dir, ec);
+    std::cout << "vpk tests passed\n";
+    return 0;
+}

@@ -1,8 +1,11 @@
 #include "bucket_sync/downloader.h"
+#include "bucket_sync/vpk.h"
 
 #include "bucket_sync/sha256.h"
 
+#include <array>
 #include <cerrno>
+#include <cstring>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -134,6 +137,146 @@ void ChunkedDownloader::SaveBitmap(const std::string &path,
               static_cast<std::streamsize>(bitmap.size()));
 }
 
+namespace
+{
+
+constexpr char kChunkDigestMagic[4] = {'B', 'S', 'H', '1'};
+using ChunkDigest = std::array<std::byte, 32>;
+
+std::uint64_t ReadLe64(const unsigned char *p)
+{
+    std::uint64_t value = 0;
+    for (int i = 7; i >= 0; --i)
+        value = (value << 8) | p[i];
+    return value;
+}
+
+void WriteLe64(std::ostream &out, std::uint64_t value)
+{
+    unsigned char bytes[8]{};
+    for (int i = 0; i < 8; ++i)
+    {
+        bytes[i] = static_cast<unsigned char>(value & 0xff);
+        value >>= 8;
+    }
+    out.write(reinterpret_cast<const char *>(bytes), sizeof(bytes));
+}
+
+bool LoadChunkDigests(const std::string &path, std::uint64_t chunk_size,
+                      std::uint64_t chunks, std::vector<ChunkDigest> &digests)
+{
+    std::ifstream in(path, std::ios::binary);
+    if (!in)
+        return false;
+    char magic[4]{};
+    in.read(magic, sizeof(magic));
+    unsigned char size_bytes[8]{};
+    unsigned char count_bytes[8]{};
+    in.read(reinterpret_cast<char *>(size_bytes), sizeof(size_bytes));
+    in.read(reinterpret_cast<char *>(count_bytes), sizeof(count_bytes));
+    if (!in || std::memcmp(magic, kChunkDigestMagic, sizeof(magic)) != 0 ||
+        ReadLe64(size_bytes) != chunk_size || ReadLe64(count_bytes) != chunks)
+        return false;
+
+    digests.assign(static_cast<std::size_t>(chunks), ChunkDigest{});
+    for (auto &digest : digests)
+    {
+        in.read(reinterpret_cast<char *>(digest.data()),
+                static_cast<std::streamsize>(digest.size()));
+        if (!in)
+            return false;
+    }
+    return true;
+}
+
+bool SaveChunkDigests(const std::string &path, std::uint64_t chunk_size,
+                      const std::vector<ChunkDigest> &digests)
+{
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out)
+        return false;
+    out.write(kChunkDigestMagic, sizeof(kChunkDigestMagic));
+    WriteLe64(out, chunk_size);
+    WriteLe64(out, static_cast<std::uint64_t>(digests.size()));
+    for (const auto &digest : digests)
+        out.write(reinterpret_cast<const char *>(digest.data()),
+                  static_cast<std::streamsize>(digest.size()));
+    return static_cast<bool>(out);
+}
+
+// Bitmap bits are only a hint; every marked chunk is re-hashed before resume.
+bool VerifyBitmapAgainstDigests(int fd, const std::vector<ChunkDigest> &digests,
+                                std::vector<std::uint8_t> &bitmap,
+                                std::uint64_t chunk_size, std::uint64_t file_size,
+                                std::string &error)
+{
+    std::vector<std::byte> buffer(static_cast<std::size_t>(chunk_size));
+    bool changed = false;
+    for (std::size_t chunk = 0; chunk < bitmap.size(); ++chunk)
+    {
+        const bool bit = bitmap[chunk] != 0;
+        bool has_digest = false;
+        for (const auto byte : digests[chunk])
+        {
+            if (byte != std::byte{0})
+            {
+                has_digest = true;
+                break;
+            }
+        }
+        if (!bit && !has_digest)
+            continue;
+        if (!has_digest)
+        {
+            bitmap[chunk] = 0;
+            changed = true;
+            continue;
+        }
+
+        const std::uint64_t offset = static_cast<std::uint64_t>(chunk) * chunk_size;
+        const std::uint64_t length =
+            std::min<std::uint64_t>(chunk_size, file_size - offset);
+        if (length == 0)
+        {
+            bitmap[chunk] = 0;
+            changed = true;
+            continue;
+        }
+        std::size_t read_total = 0;
+        while (read_total < length)
+        {
+            const ssize_t n = ::pread(fd, buffer.data() + read_total,
+                                      static_cast<std::size_t>(length - read_total),
+                                      static_cast<off_t>(offset + read_total));
+            if (n <= 0)
+            {
+                error = "cannot re-read chunk " + std::to_string(chunk);
+                return false;
+            }
+            read_total += static_cast<std::size_t>(n);
+        }
+        const auto actual = Sha256::Hash(
+            std::span<const std::byte>(buffer.data(), static_cast<std::size_t>(length)));
+        if (actual == digests[chunk])
+        {
+            if (!bit)
+            {
+                // digest survived but bitmap did not: rebuild the bit.
+                bitmap[chunk] = 1;
+                changed = true;
+            }
+        }
+        else if (bit)
+        {
+            bitmap[chunk] = 0;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+} // namespace
+
 bool ChunkedDownloader::Run(std::string &error)
 {
     std::vector<std::uint64_t> sizes;
@@ -186,6 +329,8 @@ bool ChunkedDownloader::DownloadFile(const SyncEntry &entry, std::uint64_t index
     const std::filesystem::path part = std::filesystem::path(target.string() + ".part");
     const std::filesystem::path bitmap_path =
         std::filesystem::path(part.string() + ".bitmap");
+    const std::filesystem::path digest_path =
+        std::filesystem::path(part.string() + ".sha256");
 
     std::error_code ec;
     std::filesystem::create_directories(target.parent_path(), ec);
@@ -217,8 +362,19 @@ bool ChunkedDownloader::DownloadFile(const SyncEntry &entry, std::uint64_t index
     const std::uint64_t chunks = (info.size + chunk_size - 1) / chunk_size;
 
     std::vector<std::uint8_t> bitmap;
-    if (!LoadBitmap(PathString(bitmap_path), chunks, bitmap))
+    std::vector<ChunkDigest> digests;
+    const bool resume =
+        LoadChunkDigests(PathString(digest_path), chunk_size, chunks, digests);
+    if (resume)
+    {
+        if (!LoadBitmap(PathString(bitmap_path), chunks, bitmap))
+            bitmap.assign(static_cast<std::size_t>(chunks), 0);
+    }
+    else
+    {
         bitmap.assign(static_cast<std::size_t>(chunks), 0);
+        digests.assign(static_cast<std::size_t>(chunks), ChunkDigest{});
+    }
 
     UniqueFd fd(::open(part.c_str(), O_CREAT | O_RDWR, 0644));
     if (!fd)
@@ -230,6 +386,24 @@ bool ChunkedDownloader::DownloadFile(const SyncEntry &entry, std::uint64_t index
     {
         error = "cannot size temp file: " + PathString(part);
         return false;
+    }
+
+    if (resume)
+    {
+        std::string verify_error;
+        const bool changed = VerifyBitmapAgainstDigests(
+            fd.Get(), digests, bitmap, chunk_size, info.size, verify_error);
+        if (!verify_error.empty())
+        {
+            // Cannot trust any resume data if verification itself failed.
+            bitmap.assign(static_cast<std::size_t>(chunks), 0);
+            SaveBitmap(PathString(bitmap_path), bitmap);
+            Log("resume digests unreadable, re-downloading: " + verify_error);
+        }
+        else if (changed)
+        {
+            SaveBitmap(PathString(bitmap_path), bitmap);
+        }
     }
 
     ChunkPool buffers(static_cast<std::size_t>(chunk_size),
@@ -257,7 +431,11 @@ bool ChunkedDownloader::DownloadFile(const SyncEntry &entry, std::uint64_t index
             if (chunk >= chunks)
                 return;
             if (bitmap[static_cast<std::size_t>(chunk)] != 0)
+            {
+                const std::uint64_t offset = chunk * chunk_size;
+                progress_.AddBytes(std::min(chunk_size, info.size - offset));
                 continue;
+            }
 
             std::unique_ptr<std::byte[]> buffer;
             while (!buffer)
@@ -341,10 +519,22 @@ bool ChunkedDownloader::DownloadFile(const SyncEntry &entry, std::uint64_t index
                 }
                 written_total += static_cast<std::size_t>(written);
             }
+            const ChunkDigest chunk_digest = Sha256::Hash(
+                std::span<const std::byte>(buffer.get(),
+                                           static_cast<std::size_t>(length)));
             buffers.Release(std::move(buffer));
 
             {
                 std::lock_guard lock(bitmap_mutex);
+                digests[static_cast<std::size_t>(chunk)] = chunk_digest;
+                if (!SaveChunkDigests(PathString(digest_path), chunk_size, digests))
+                {
+                    std::lock_guard error_lock(error_mutex);
+                    if (thread_error.empty())
+                        thread_error = "cannot persist chunk digests";
+                    failed.store(true, std::memory_order_relaxed);
+                    return;
+                }
                 bitmap[static_cast<std::size_t>(chunk)] = 1;
                 SaveBitmap(PathString(bitmap_path), bitmap);
             }
@@ -414,18 +604,34 @@ bool ChunkedDownloader::DownloadFile(const SyncEntry &entry, std::uint64_t index
         return false;
     }
 
-    if (config_.options.verify_sha256 && entry.sha256)
+    std::string hash_error;
+    const std::string actual_hash = Sha256::FileHex(PathString(part), hash_error);
+    if (!hash_error.empty())
     {
-        std::string hash_error;
-        const std::string actual = Sha256::FileHex(PathString(part), hash_error);
-        if (!hash_error.empty())
+        error = hash_error;
+        return false;
+    }
+    Log("file hash key=" + key + " sha256=" + actual_hash);
+    if (config_.options.verify_sha256 && entry.sha256 && actual_hash != *entry.sha256)
+    {
+        std::filesystem::remove(bitmap_path, ec);
+        std::filesystem::remove(digest_path, ec);
+        error = "sha256 mismatch for " + entry.key + " expected=" + *entry.sha256 +
+                " actual=" + actual_hash;
+        return false;
+    }
+
+    // VPKs are easy to spot only by extension; validate structure before the
+    // atomic rename so a truncated/torn download never replaces a good map.
+    const std::string ext = entry.dest.extension().string();
+    if (ext == ".vpk" || ext == ".VPK")
+    {
+        std::string vpk_error;
+        if (!ValidateVpk(part, vpk_error))
         {
-            error = hash_error;
-            return false;
-        }
-        if (actual != *entry.sha256)
-        {
-            error = "sha256 mismatch for " + entry.key;
+            std::filesystem::remove(bitmap_path, ec);
+            std::filesystem::remove(digest_path, ec);
+            error = "VPK validation failed for " + key + ": " + vpk_error;
             return false;
         }
     }
@@ -437,6 +643,7 @@ bool ChunkedDownloader::DownloadFile(const SyncEntry &entry, std::uint64_t index
         return false;
     }
     std::filesystem::remove(bitmap_path, ec);
+    std::filesystem::remove(digest_path, ec);
     progress_.FileFinished();
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - file_start);
