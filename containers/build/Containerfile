@@ -60,6 +60,7 @@ RUN mkdir -p /opt/sdk \
     && git clone --filter=blob:none https://github.com/alliedmodders/sourcemod.git /opt/sdk/sourcemod \
     && git -C /opt/sdk/sourcemod checkout "${SOURCEMOD_COMMIT}" \
     && git -C /opt/sdk/sourcemod submodule update --init --recursive --depth 1 \
+    && cp -a /opt/sdk/sourcemod/public/amtl/amtl/. /opt/sdk/sourcemod/public/amtl/ \
     && git clone --filter=blob:none https://github.com/alliedmodders/hl2sdk.git /opt/sdk/hl2sdk \
     && git -C /opt/sdk/hl2sdk checkout "${HL2SDK_COMMIT}"
 
