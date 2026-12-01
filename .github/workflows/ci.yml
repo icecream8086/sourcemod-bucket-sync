@@ -12,6 +12,46 @@ jobs:
       - uses: actions/checkout@v4
       - uses: raven-actions/actionlint@v2
 
+  extension-linux:
+    name: extension bundle (Linux)
+    runs-on: ubuntu-latest
+    container: debian:12
+    steps:
+      - name: Install git for checkout
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends             build-essential clang cmake ninja-build git curl ca-certificates             gcc-multilib g++-multilib pkg-config libssl-dev binutils
+          install -m 0755 scripts/clang-strict.sh /usr/local/bin/clang++-strict
+          clang++-strict --version | head -1
+      - name: Fetch SourceMod + HL2SDK
+        run: |
+          mkdir -p /sdk
+          git clone --depth 1 --branch 1.12-dev https://github.com/alliedmodders/sourcemod.git /sdk/sourcemod
+          git clone --depth 1 --branch l4d2 https://github.com/alliedmodders/hl2sdk.git /sdk/hl2sdk
+      - name: Build OpenDAL C (i686)
+        run: |
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+          . "$HOME/.cargo/env"
+          rustup target add i686-unknown-linux-gnu
+          curl -fL --retry 3 -o /tmp/opendal.tar.gz             https://dlcdn.apache.org/opendal/apache-opendal-bindings-c-0.47.8-src.tar.gz
+          tar xzf /tmp/opendal.tar.gz -C /tmp
+          cd /tmp/apache-opendal-bindings-c-0.47.8-src/bindings/c
+          cargo build --release --target i686-unknown-linux-gnu             --features "opendal/services-s3,opendal/services-webdav"
+          mkdir -p /opt/opendal
+          cp target/i686-unknown-linux-gnu/release/deps/libopendal_c.so /opt/opendal/
+      - name: Build extension bundle
+        run: |
+          SM_SDK_DIR=/sdk/sourcemod           HL2SDK_DIR=/sdk/hl2sdk           OPENDAL_LIB=/opt/opendal/libopendal_c.so           bash scripts/build-linux-bundle.sh "$GITHUB_WORKSPACE/linux-bundle"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bucket-sync-extension-linux
+          path: linux-bundle
+
   host-linux:
     name: host tests (Linux)
     runs-on: ubuntu-latest
@@ -89,8 +129,8 @@ jobs:
           path: dist/bucket_sync.smx
 
   package-linux:
-    name: package (Linux plugin + configs)
-    needs: plugin
+    name: package (Linux full bundle)
+    needs: [plugin, extension-linux]
     runs-on: ubuntu-latest
     if: github.event_name == 'push'
     steps:
@@ -99,19 +139,24 @@ jobs:
         with:
           name: bucket_sync-Linux
           path: dist
-      - name: Assemble plugin package
+      - uses: actions/download-artifact@v4
+        with:
+          name: bucket-sync-extension-linux
+          path: linux-bundle
+      - name: Assemble full package
         run: |
           mkdir -p package/addons/sourcemod/plugins
           mkdir -p package/addons/sourcemod/configs
           cp dist/bucket_sync.smx package/addons/sourcemod/plugins/
+          cp -a linux-bundle/addons/. package/addons/
           cp configs/bucket_sync.toml package/addons/sourcemod/configs/
           cp configs/sync_map.toml package/addons/sync_map.toml
           cp README.md docs/PLATFORM.md package/
-          tar czf bucket-sync-linux-plugin.tar.gz -C package .
+          tar czf bucket-sync-linux.tar.gz -C package .
       - uses: actions/upload-artifact@v4
         with:
-          name: bucket-sync-linux-plugin
-          path: bucket-sync-linux-plugin.tar.gz
+          name: bucket-sync-linux
+          path: bucket-sync-linux.tar.gz
 
   package-windows:
     name: package (Windows plugin + configs)
