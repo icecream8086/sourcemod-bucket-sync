@@ -132,7 +132,7 @@ jobs:
           cp configs/bucket_sync.toml package/addons/sourcemod/configs/
           cp configs/sync_map.toml package/addons/sync_map.toml
           cp README.md docs/PLATFORM.md package/
-          (cd package && zip -r ../bucket-sync-windows-plugin.zip .)
+          (cd package && python3 -m zipfile -c ../bucket-sync-windows-plugin.zip .)
       - uses: actions/upload-artifact@v4
         with:
           name: bucket-sync-windows-plugin

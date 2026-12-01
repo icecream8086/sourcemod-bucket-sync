@@ -87,7 +87,7 @@ jobs:
           cp configs/bucket_sync.toml windows/addons/sourcemod/configs/
           cp configs/sync_map.toml windows/addons/sync_map.toml
           cp README.md docs/PLATFORM.md windows/
-          (cd windows && zip -r ../bucket-sync-windows-plugin.zip .)
+          (cd windows && python3 -m zipfile -c ../bucket-sync-windows-plugin.zip .)
 
       - uses: softprops/action-gh-release@v2
         with:
