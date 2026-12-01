@@ -61,6 +61,7 @@ script/CI from `plugins/bucket_sync.sp`.
 ## CI
 
 - `.github/workflows/ci.yml`:
+  - workflow lint via actionlint;
   - Linux host tests;
   - plugin compile on Linux and Windows using SourceMod 1.12;
   - plugin/config packages for both platforms.

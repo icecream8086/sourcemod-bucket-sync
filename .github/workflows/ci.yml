@@ -5,6 +5,13 @@ on:
   pull_request:
 
 jobs:
+  workflows:
+    name: lint workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: raven-actions/actionlint@v2
+
   host-linux:
     name: host tests (Linux)
     runs-on: ubuntu-latest
