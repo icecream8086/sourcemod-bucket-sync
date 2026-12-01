@@ -32,6 +32,7 @@ jobs:
         run: |
           mkdir -p /sdk
           git clone --depth 1 --branch 1.12-dev https://github.com/alliedmodders/sourcemod.git /sdk/sourcemod
+          git -C /sdk/sourcemod submodule update --init --depth 1
           git clone --depth 1 --branch l4d2 https://github.com/alliedmodders/hl2sdk.git /sdk/hl2sdk
       - name: Build OpenDAL C (i686)
         run: |
