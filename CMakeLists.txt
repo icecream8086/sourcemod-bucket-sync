@@ -4,7 +4,7 @@ project(sourcemod_cpp_ext_template LANGUAGES CXX)
 # The extension uses AsyncLog for worker-thread diagnostics.
 set(TEMPLATE_EXT_ASYNC_LOG ON CACHE BOOL "Compile AsyncLog into the extension target" FORCE)
 
-set(TEMPLATE_CXX_STANDARD "17" CACHE STRING
+set(TEMPLATE_CXX_STANDARD "20" CACHE STRING
     "C++ standard for host code and the extension (17 | 20; 20 works with clang)")
 if(NOT CMAKE_CXX_STANDARD)
     set(CMAKE_CXX_STANDARD "${TEMPLATE_CXX_STANDARD}")
