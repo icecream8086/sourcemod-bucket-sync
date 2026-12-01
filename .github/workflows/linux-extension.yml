@@ -1,0 +1,53 @@
+name: Linux extension bundle
+
+on:
+  workflow_call:
+    outputs:
+      artifact:
+        description: Uploaded Linux extension bundle artifact
+        value: bucket-sync-extension-linux
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  build:
+    name: extension bundle (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve build image
+        id: image
+        shell: bash
+        run: |
+          tag=$(sha256sum containers/build/Containerfile scripts/clang-strict.sh \
+                | sha256sum | cut -c1-16)
+          echo "ref=ghcr.io/icecream8086/sourcemod-bucket-sync-build:$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Pull build image
+        run: docker pull "${{ steps.image.outputs.ref }}"
+
+      - name: Build extension bundle
+        run: |
+          mkdir -p linux-bundle
+          docker run --rm \
+            -v "$PWD:/work" \
+            -v "$PWD/linux-bundle:/out" \
+            "${{ steps.image.outputs.ref }}" \
+            bash -c 'SM_SDK_DIR=/opt/sdk/sourcemod \
+                     HL2SDK_DIR=/opt/sdk/hl2sdk \
+                     OPENDAL_LIB=/opt/opendal/libopendal_c.so \
+                     bash scripts/build-linux-bundle.sh /out'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bucket-sync-extension-linux
+          path: linux-bundle
