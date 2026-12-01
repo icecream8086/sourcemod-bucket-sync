@@ -43,7 +43,9 @@ jobs:
           cd /tmp/apache-opendal-bindings-c-0.47.8-src/bindings/c
           cargo build --release --target i686-unknown-linux-gnu             --features "opendal/services-s3,opendal/services-webdav"
           mkdir -p /opt/opendal
-          cp target/i686-unknown-linux-gnu/release/deps/libopendal_c.so /opt/opendal/
+          lib=$(find target/i686-unknown-linux-gnu/release -maxdepth 2 -name 'libopendal_c.so' | head -1)
+          test -n "$lib"
+          cp "$lib" /opt/opendal/libopendal_c.so
       - name: Build extension bundle
         run: |
           SM_SDK_DIR=/sdk/sourcemod           HL2SDK_DIR=/sdk/hl2sdk           OPENDAL_LIB=/opt/opendal/libopendal_c.so           bash scripts/build-linux-bundle.sh "$GITHUB_WORKSPACE/linux-bundle"
