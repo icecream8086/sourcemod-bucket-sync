@@ -323,6 +323,7 @@ if(TEMPLATE_BUILD_EXTENSION)
             "${SM_SDK_DIR}/public/amtl"
             "${SM_SDK_DIR}/public/amtl/include"
             "${SM_SDK_DIR}/public/amtl/include/amtl"
+            "${SM_SDK_DIR}/public/amtl/amtl"
             "${SM_SDK_DIR}/public/sourcepawn"
             "${SM_SDK_DIR}/sourcepawn/include"
             "${HL2SDK_DIR}/public"
