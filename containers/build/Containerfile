@@ -1,0 +1,75 @@
+# syntax=docker/dockerfile:1.7
+#
+# Self-contained Linux build environment for sourcemod-bucket-sync.
+# Built and reused by .github/workflows/ci.yml with BuildKit/GHA cache.
+
+FROM rust:1.91-bookworm AS opendal
+
+ARG OPENDAL_VERSION=0.47.8
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        cmake clang libclang-dev gcc-multilib g++-multilib \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN rustup target add i686-unknown-linux-gnu
+
+RUN curl -fL --retry 3 \
+        -o /tmp/opendal.tar.gz \
+        "https://dlcdn.apache.org/opendal/apache-opendal-bindings-c-${OPENDAL_VERSION}-src.tar.gz" \
+    && tar xzf /tmp/opendal.tar.gz -C /tmp \
+    && cd "/tmp/apache-opendal-bindings-c-${OPENDAL_VERSION}-src/bindings/c" \
+    && cargo build --release --target i686-unknown-linux-gnu \
+        --features "opendal/services-s3,opendal/services-webdav" \
+    && mkdir -p /opt/opendal \
+    && cp "$(find target/i686-unknown-linux-gnu/release -maxdepth 2 -name libopendal_c.so | head -1)" \
+        /opt/opendal/libopendal_c.so
+
+FROM debian:12
+
+ARG SOURCEMOD_COMMIT=f1a653c8551bf9d25c604024959cae2bcc05658a
+ARG HL2SDK_COMMIT=ee978cde412bb8720453f1f89e5748ec1449a4b3
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PATH=/usr/local/bin:$PATH
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential ca-certificates curl git gnupg \
+        cmake ninja-build clang lld \
+        gcc-multilib g++-multilib \
+        pkg-config libssl-dev \
+        file zip unzip python3 binutils \
+    && rm -rf /var/lib/apt/lists/*
+
+# Latest LLVM from apt.llvm.org, while keeping Debian 12's GLIBC 2.36 baseline.
+RUN curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
+        | gpg --dearmor -o /usr/share/keyrings/llvm.gpg \
+    && echo 'deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-21 main' \
+        > /etc/apt/sources.list.d/llvm.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends clang-21 lld-21 \
+    && rm -rf /var/lib/apt/lists/* \
+    && ln -sf /usr/bin/clang-21 /usr/local/bin/clang \
+    && ln -sf /usr/bin/clang++-21 /usr/local/bin/clang++ \
+    && ln -sf /usr/bin/ld.lld-21 /usr/local/bin/ld.lld
+
+COPY scripts/clang-strict.sh /usr/local/bin/clang++-strict
+RUN chmod 0755 /usr/local/bin/clang++-strict
+
+# Pinned SDK sources, including SourceMod's AMTL/sourcepawn submodules.
+RUN mkdir -p /opt/sdk \
+    && git clone --filter=blob:none https://github.com/alliedmodders/sourcemod.git /opt/sdk/sourcemod \
+    && git -C /opt/sdk/sourcemod checkout "${SOURCEMOD_COMMIT}" \
+    && git -C /opt/sdk/sourcemod submodule update --init --recursive --depth 1 \
+    && cp -a /opt/sdk/sourcemod/public/amtl/amtl/. /opt/sdk/sourcemod/public/amtl/ \
+    && git clone --filter=blob:none https://github.com/alliedmodders/hl2sdk.git /opt/sdk/hl2sdk \
+    && git -C /opt/sdk/hl2sdk checkout "${HL2SDK_COMMIT}"
+
+COPY --from=opendal /opt/opendal/libopendal_c.so /opt/opendal/libopendal_c.so
+
+RUN clang++ --version \
+    && file /opt/opendal/libopendal_c.so \
+    && test -f /opt/sdk/sourcemod/public/smsdk_ext.h \
+    && test -f /opt/sdk/hl2sdk/lib/linux/libtier0_srv.so
+
+WORKDIR /work
+CMD ["/bin/bash"]
