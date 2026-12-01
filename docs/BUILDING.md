@@ -65,7 +65,7 @@ script/CI from `plugins/bucket_sync.sp`.
   - plugin compile on Linux and Windows using SourceMod 1.12;
   - plugin/config packages for both platforms.
 - `.github/workflows/release.yml`:
-  - tag-triggered plugin builds and GitHub release.
+  - manual (`workflow_dispatch`) plugin release build.
 
 The Linux extension is not built in the default public CI because it needs the
 SourceMod/HL2SDK trees and a 32-bit OpenDAL build; use `scripts/package.sh` or
@@ -75,3 +75,18 @@ the release pipeline with those dependencies available.
 
 The plugin is platform-independent. A Windows extension `.dll` needs the port
 described in [PLATFORM.md](PLATFORM.md).
+
+
+## Automatic version release
+
+`.github/workflows/version-release.yml` runs on pushes to `master`/`main`
+that touch `plugins/bucket_sync.sp`:
+
+1. extracts `version = "..."` from the plugin;
+2. compares it with the previous commit;
+3. if it changed and no `v<version>` tag exists, builds the plugin on Linux and
+   Windows and creates a GitHub release tagged `v<version>`.
+
+The extension itself is built separately with the LLVM/clang release image;
+the workflow releases the cross-platform plugin/config package. Manual tag
+releases remain available through the `Release` workflow dispatch.

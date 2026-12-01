@@ -1,10 +1,7 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - "1.0.0-beta*"
-      - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -25,8 +22,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p .ci/sm
-          curl -fsSL https://sm.alliedmods.net/smdrop/1.12/sourcemod-latest-linux \
-            -o .ci/sm.tar.gz
+          sm_archive=$(curl -fsSL https://sm.alliedmods.net/smdrop/1.12/sourcemod-latest-linux)
+          curl -fsSL "https://sm.alliedmods.net/smdrop/1.12/${sm_archive}" -o .ci/sm.tar.gz
           tar xzf .ci/sm.tar.gz -C .ci/sm
           mkdir -p dist
           .ci/sm/addons/sourcemod/scripting/spcomp64 \
@@ -38,8 +35,10 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path .ci/sm | Out-Null
+          $smArchive = (Invoke-WebRequest -UseBasicParsing `
+            -Uri https://sm.alliedmods.net/smdrop/1.12/sourcemod-latest-windows).Content.Trim()
           Invoke-WebRequest -UseBasicParsing `
-            -Uri https://sm.alliedmods.net/smdrop/1.12/sourcemod-latest-windows `
+            -Uri "https://sm.alliedmods.net/smdrop/1.12/$smArchive" `
             -OutFile .ci/sm.zip
           Expand-Archive .ci/sm.zip -DestinationPath .ci/sm -Force
           New-Item -ItemType Directory -Force -Path dist | Out-Null
