@@ -56,9 +56,12 @@ jobs:
           name: bucket_sync-${{ runner.os }}
           path: dist/bucket_sync.smx
 
+  extension-linux:
+    uses: ./.github/workflows/linux-extension.yml
+
   release:
     name: publish
-    needs: plugin
+    needs: [plugin, extension-linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,15 +73,20 @@ jobs:
         with:
           name: bucket_sync-Windows
           path: artifacts/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: bucket-sync-extension-linux
+          path: artifacts/extension
 
-      - name: Assemble Linux plugin package
+      - name: Assemble Linux full package
         run: |
           mkdir -p linux/addons/sourcemod/plugins linux/addons/sourcemod/configs
           cp artifacts/linux/bucket_sync.smx linux/addons/sourcemod/plugins/
+          cp -a artifacts/extension/addons/. linux/addons/
           cp configs/bucket_sync.toml linux/addons/sourcemod/configs/
           cp configs/sync_map.toml linux/addons/sync_map.toml
           cp README.md docs/PLATFORM.md linux/
-          tar czf bucket-sync-linux-plugin.tar.gz -C linux .
+          tar czf bucket-sync-linux.tar.gz -C linux .
 
       - name: Assemble Windows plugin package
         run: |
@@ -95,8 +103,8 @@ jobs:
           name: ${{ inputs.tag }}
           generate_release_notes: true
           files: |
-            bucket-sync-linux-plugin.tar.gz
+            bucket-sync-linux.tar.gz
             bucket-sync-windows-plugin.zip
           body: |
-            Plugin release. The Linux extension is built separately with
-            `scripts/package.sh`; see `docs/PLATFORM.md`.
+            Linux full package: extension + `libopendal_c.so` + plugin/configs.
+            Windows package is plugin/config only; see `docs/PLATFORM.md`.
