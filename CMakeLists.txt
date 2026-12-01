@@ -321,6 +321,7 @@ if(TEMPLATE_BUILD_EXTENSION)
         target_include_directories(template_ext SYSTEM PRIVATE
             "${SM_SDK_DIR}/public"
             "${SM_SDK_DIR}/public/amtl"
+            "${SM_SDK_DIR}/public/amtl/include"
             "${SM_SDK_DIR}/public/sourcepawn"
             "${SM_SDK_DIR}/sourcepawn/include"
             "${HL2SDK_DIR}/public"
