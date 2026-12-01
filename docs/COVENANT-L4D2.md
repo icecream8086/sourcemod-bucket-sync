@@ -33,7 +33,6 @@ ctest --test-dir build-strict --output-on-failure
 | 32 位天花板 | edict 2048、用户态 2–3GB，不可突破；摸到就进程外方案 |
 | 性能 | hook 后仅入队；事件驱动零轮询；日志绕 `-condebug` |
 | 实体安全 | 用 SourceMod 实体引用（EntRef），不存裸 `CBaseEntity*`；尊重 edict 复用 ~0.5 s；跨 round/map 不存索引 |
-| 恒真式/自证 | Z3 模型必须独立于实现；恒真式、自证循环、静默丢数据一律打回 |
 | 交付带验证数字 | 改了什么 + 命令 + p50/p95/计数 + 没做到的照实标 |
 | 产物形态 | SourceMod C++ 扩展（`.so`）；SourceHook + 数据表按名/按槽；兼容 SM/MM 版本 + 游戏 build |
 

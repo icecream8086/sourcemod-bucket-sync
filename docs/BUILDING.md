@@ -1,0 +1,77 @@
+# Building
+
+## Host tests (no SDK)
+
+```bash
+cmake -S . -B build -G Ninja \
+  -DTEMPLATE_BUILD_EXTENSION=OFF \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/clang-strict.cmake
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+## Extension (Linux 32-bit)
+
+Requirements:
+
+- CMake ≥ 3.16, Ninja, C++20 clang;
+- 32-bit multilib;
+- SourceMod 1.12 headers (`SM_SDK_DIR`);
+- HL2SDK-L4D2 (`HL2SDK_DIR`);
+- `libopendal_c.so` built for 32-bit Linux (see
+  `scripts/build-opendal-lib.sh`).
+
+```bash
+cmake -S . -B build32 -G Ninja \
+  -DTEMPLATE_BUILD_EXTENSION=ON \
+  -DTEMPLATE_ARCH=32 \
+  -DTEMPLATE_CXX_STANDARD=20 \
+  -DTEMPLATE_SM_API_MAX=8 \
+  -DTEMPLATE_GLIBC_MAX=2.36 \
+  -DSM_SDK_DIR=/path/to/sourcemod \
+  -DHL2SDK_DIR=/path/to/hl2sdk-l4d2
+cmake --build build32 --target template_ext check_package
+```
+
+Output:
+
+```text
+bucket_sync.ext.2.l4d2.so
+bucket_sync.autoload
+```
+
+## Release package (Debian 12 / GLIBC 2.36)
+
+```bash
+PODMAN_CMD="podman" bash scripts/package.sh
+```
+
+The script builds the extension in the Debian 12 image, compiles
+`plugins/bucket_sync.sp` with SourceMod's `spcomp64`, adds
+`libopendal_c.so` and the config templates, then writes:
+
+```text
+dist/bucket-sync-debian12.tar.gz
+dist/SHA256SUMS
+```
+
+`*.smx` is intentionally **not** tracked in git; it is produced by the package
+script/CI from `plugins/bucket_sync.sp`.
+
+## CI
+
+- `.github/workflows/ci.yml`:
+  - Linux host tests;
+  - plugin compile on Linux and Windows using SourceMod 1.12;
+  - plugin/config packages for both platforms.
+- `.github/workflows/release.yml`:
+  - tag-triggered plugin builds and GitHub release.
+
+The Linux extension is not built in the default public CI because it needs the
+SourceMod/HL2SDK trees and a 32-bit OpenDAL build; use `scripts/package.sh` or
+the release pipeline with those dependencies available.
+
+## Windows
+
+The plugin is platform-independent. A Windows extension `.dll` needs the port
+described in [PLATFORM.md](PLATFORM.md).

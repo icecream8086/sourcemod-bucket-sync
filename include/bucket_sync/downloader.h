@@ -42,8 +42,6 @@ public:
 private:
     [[nodiscard]] bool DownloadFile(const SyncEntry &entry, std::uint64_t index,
                                     std::string &error);
-    [[nodiscard]] bool ResolveOptions(const SyncEntry &entry, SyncOptions &options,
-                                      std::string &error) const;
     [[nodiscard]] bool LoadBitmap(const std::string &path, std::uint64_t chunks,
                                   std::vector<std::uint8_t> &bitmap) const;
     void SaveBitmap(const std::string &path, const std::vector<std::uint8_t> &bitmap) const;

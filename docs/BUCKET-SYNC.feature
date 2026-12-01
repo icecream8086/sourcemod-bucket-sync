@@ -204,3 +204,10 @@
     那么 删除 sync_map.toml 中配置的正式目标文件
     并且 不删除 .part/.bitmap 断点文件
     并且 输出删除数量到服务器日志
+
+
+  场景: 定时轮询状态
+    假设 sync 正在运行或空闲
+    当 输入 sync watch status
+    那么 每 2 秒打印一次 sync status（整体 + 逐条）
+    并且 输入 sync watch off 可以停止

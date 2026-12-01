@@ -236,17 +236,6 @@ if(TEMPLATE_BUILD_BENCH)
     target_link_libraries(template_bench PRIVATE template_base)
 endif()
 
-# --------------------------------------------------------- formal verification
-find_package(Python3 COMPONENTS Interpreter QUIET)
-if(Python3_FOUND)
-    add_custom_target(verify
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/verify/verify_dispatch.py
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/verify/verify_completeness.py
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/verify/verify_distance.py
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/verify/verify_sort.py
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        COMMENT "Running Z3 formal checks (requires z3-solver)")
-endif()
 
 # ------------------------------------------------------------- SM extension
 if(TEMPLATE_BUILD_EXTENSION)

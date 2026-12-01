@@ -18,6 +18,19 @@ int main()
         return 1;
     }
 
+    tracker.Reset();
+    tracker.Begin(1000, 2);
+    tracker.FileStarted(0, 400);
+    tracker.AddBytes(100);
+    const auto file_snapshot = tracker.Snapshot();
+    if (file_snapshot.CurrentFilePercent() != 25.0 ||
+        file_snapshot.current_file_bytes_done != 100 ||
+        file_snapshot.current_file_bytes_total != 400)
+    {
+        std::cerr << "FAIL: per-file progress\n";
+        return 1;
+    }
+
     tracker.SetState(bucket_sync::SyncState::Cancelling);
     if (bucket_sync::ToString(tracker.Snapshot().state) != "cancelling")
     {

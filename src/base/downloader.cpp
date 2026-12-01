@@ -5,7 +5,6 @@
 
 #include <array>
 #include <cerrno>
-#include <limits>
 #include <cstring>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -329,39 +328,10 @@ bool ChunkedDownloader::Run(std::string &error)
     return true;
 }
 
-bool ChunkedDownloader::ResolveOptions(const SyncEntry &entry, SyncOptions &options,
-                                       std::string &error) const
-{
-    options = config_.options;
-    if (entry.chunk_size)
-        options.chunk_size = *entry.chunk_size;
-    if (entry.threads)
-        options.threads = *entry.threads;
-    if (entry.buffer_chunks)
-        options.buffer_chunks = *entry.buffer_chunks;
-    if (entry.retries)
-        options.retries = *entry.retries;
-
-    constexpr std::uint64_t kMaxBufferBytes = 512ull * 1024 * 1024;
-    if (options.chunk_size == 0 || options.chunk_size > kMaxBufferBytes ||
-        options.threads == 0 || options.threads > 64 ||
-        options.buffer_chunks == 0 || options.buffer_chunks > 64 ||
-        options.chunk_size >
-            std::numeric_limits<std::size_t>::max() / options.buffer_chunks ||
-        options.chunk_size * options.buffer_chunks > kMaxBufferBytes)
-    {
-        error = "invalid per-map buffer options for " + entry.key;
-        return false;
-    }
-    return true;
-}
-
 bool ChunkedDownloader::DownloadFile(const SyncEntry &entry, std::uint64_t index,
                                      std::string &error)
 {
-    SyncOptions options;
-    if (!ResolveOptions(entry, options, error))
-        return false;
+    const SyncOptions &options = config_.options;
 
     const std::string &key = entry.key;
     const std::filesystem::path target = options.root / entry.dest;
@@ -378,9 +348,11 @@ bool ChunkedDownloader::DownloadFile(const SyncEntry &entry, std::uint64_t index
     if (!backend_.Stat(key, info, error))
         return false;
 
-    progress_.FileStarted(index);
+    progress_.FileStarted(index, info.size);
     const auto file_start = std::chrono::steady_clock::now();
-    Log("file start key=" + key + " size=" + std::to_string(info.size) +
+    Log(std::string("file start key=") + key + " dest=" + PathString(target) +
+        " mode=" + (entry.renamed ? "rename" : "overwrite") +
+        " size=" + std::to_string(info.size) +
         " chunks=" + std::to_string((info.size + options.chunk_size - 1) /
                                     options.chunk_size));
 

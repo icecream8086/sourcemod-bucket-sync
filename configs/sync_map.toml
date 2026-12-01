@@ -1,18 +1,56 @@
 # sync_map.toml —— 默认位于 left4dead2/addons/，由 [sync].map 指定
-# dest 相对于 [sync].root；不允许 ".." 逃逸；同名文件按更新覆盖。
-# 带宽限制不在插件内，由服务器/网络层负责。
+#
+# 这是“桶内对象 -> 本地文件”的完整同步约定，不是只给地图用的。
+# VPK、BSP、材质、配置、素材都可以走同一套规则；新增资源类型不需要改代码。
+#
+# ── 字段约定 ────────────────────────────────────────────────────────────
+# key
+#   桶内对象路径（raw）。空格/中文直接写；不要写成 http:// 或 s3:// URL。
+#   OpenDAL 负责 HTTP 层的百分号转义，这里不做二次编码。
+#
+# dest
+#   本地目标，相对于 srcds 运行根目录（srcds_linux 所在目录，即 V社游戏根目录，
+#   例如 /home/container；不是 left4dead2/ 也不是 addons/）。
+#   · 省略              -> left4dead2/addons/<key 的文件名>
+#   · 目录（末尾 /）    -> 目录 + <key 的文件名>
+#   · basename 与 key 相同 -> 覆盖语义：替换同名本地文件
+#   · basename 与 key 不同 -> 重命名语义：写到新文件名
+#   重命名不会自动删除旧文件；旧文件需要 sync prune 或手动清理。
+#   dest 里的 %XX 默认按 URL 解码（filename_encoding = "url"）；
+#   如果要字面量 %XX，在 bucket_sync.toml 设 filename_encoding = "raw"。
+#
+# sync
+#   true（默认）下载；false 保留条目但跳过。适合临时停用，不必注释掉。
+#
+# sha256
+#   可选。64 位十六进制；配置后下载完成会强校验，不匹配保留旧文件。
+#
+#
+# ── 示例 ────────────────────────────────────────────────────────────────
 
+# 1) 显式覆盖：最常见的 addon VPK
 [[files]]
-key = "maps/c1m1_hotel.vpk"  # key 原样；dest 可写 %20
+key = "maps/c1m1_hotel.vpk"
 dest = "left4dead2/addons/c1m1_hotel.vpk"
-sync = true    # false 可跳过该条目，不必注释
+sync = true
 # sha256 = "..."   # 可选
-# 可选：仅对这张地图覆盖全局 [sync] 设置
-# chunk_size = 16777216
-# threads = 4
-# buffer_chunks = 4
-# retries = 5
 
+# 2) 省略 dest：覆盖 left4dead2/addons/stu_campus_08.vpk
 [[files]]
 key = "maps/stu_campus_08.vpk"
-dest = "left4dead2/addons/stu_campus_08.vpk"
+
+# 3) 目录 dest：同样落到 addons，文件名取 key 的 basename
+[[files]]
+key = "maps/another_map.vpk"
+dest = "left4dead2/addons/"
+
+# 4) 重命名语义：key 与本地文件名不同
+[[files]]
+key = "maps/original_name.vpk"
+dest = "left4dead2/addons/display_name.vpk"
+
+# 5) 非地图资源：材质/配置也走同一套同步
+[[files]]
+key = "materials/models/example/example.vmt"
+dest = "left4dead2/materials/models/example/example.vmt"
+sync = false

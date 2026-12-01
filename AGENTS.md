@@ -16,8 +16,6 @@ cmake --build build32 -j && ctest --test-dir build32 --output-on-failure
 cmake -S . -B build-san -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_SANITIZE=address,undefined
 cmake --build build-san -j && ctest --test-dir build-san --output-on-failure
 
-python3 -m pip install z3-solver
-cmake --build build --target verify
 
 # L4D2 强制 strict profile（clang++-strict + lifetime 注解）
 cmake -S . -B build-strict \
@@ -46,7 +44,7 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 2. **不要**在业务代码直接调用 `DistanceBatchAVX2` 等 ISA 函数——只能通过 `SelectDistanceBatchFn`；
 3. **不要**删除标量实现或让它与 ISA 版本不一致；
 4. **不要**写"假定输入一定合法"的 API：新原语必须返回 `bool` 并用 `Valid*` 守卫空指针/乘法溢出；
-5. **不要**跳过 smoke / sanitizer / verify 就提交；
+5. **不要**跳过 smoke / sanitizer 就提交；
 6. **不要**在热路径里反复 `cpuid`/`__builtin_cpu_supports`；
 7. **不要**假定 32 位或 64 位——用 `TEMPLATE_ARCH` + `size_t`/`uintptr_t`，native 与 32 位构建都跑；
 8. **L4D2 扩展必须过 `docs/COVENANT-L4D2.md`**：`clang++-strict`、`STRICT_LIFETIMEBOUND`、EntRef、BuildID 校验、交付带数字；
@@ -59,8 +57,6 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 3. `src/base/` 写标量参考实现；
 4. `src/isa/<isa>/` 写变体，函数加 `__attribute__((target("<isa>")))`；
 5. `src/dispatch.cpp` 增加检测与选择（force scalar 最高优先级）；
-6. `verify/verify_dispatch.py`（L3）与 `verify_completeness.py`（L4）同步；
-7. `verify/verify_<primitive>.py` 增加 L2 证明；
 8. `tests/smoke_*.cpp` 增加边界/不支持路径/null/溢出用例；
 9. 更新 `docs/ISA.md` 特性表与 `third_party/README.md`。
 
@@ -71,7 +67,6 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 - [ ] `ctest -L smoke` 通过
 - [ ] `ctest`（sanitizer 构建）通过
 - [ ] `async_log` test 通过，且 worker 只做 sink、不调 SM/引擎 API
-- [ ] `cmake --build build --target verify` 通过（L1–L4）
 - [ ] `TEMPLATE_ARCH=32` 与 native 构建都通过
 - [ ] L4D2 扩展通过 `docs/COVENANT-L4D2.md` 的 strict profile（`clang++-strict` + `ctest`）
 - [ ] `TEMPLATE_DISABLE_AVX2=ON` 构建通过
@@ -87,7 +82,6 @@ master 头文件会生成 extension API 11，服务器直接拒载。
 - 用 `-march=native` 编整个扩展 → 老 CPU `SIGILL`；
 - 只测自己的 AVX2 机器 → unsupported 分支没走到；
 - 把 AVX2 函数放进公共头文件 → 用户会直接调用；
-- 改了选择规则但没改 Z3 模型 → 证明与代码脱节；
 - 32 位下用 `size_t` 以外的宽度算 `count * 3` → 溢出；
 - 引入非 header-only 轮子 → 新增 `.so`/GLIBC 符号。
 

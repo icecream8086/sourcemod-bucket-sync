@@ -29,8 +29,6 @@ CMake 会在配置阶段拦截**显式**全局 ISA 标志（`TEMPLATE_ALLOW_UNSA
 
 1. 在 `src/isa/<isa>/` 新建实现文件，函数加 `__attribute__((target("<isa>")))`；
 2. 在 `include/<ext>/...h` 增加声明（放 `detail` 命名空间），dispatcher 增加一个特性分支；
-3. 在 `verify/verify_dispatch.py` 里同步选择规则（L3）；
-4. 在 `verify/` 增加该原语的等价/不变量证明（L2）；
 5. 在 `tests/smoke_*.cpp` 增加该变体的边界/冒烟用例；
 6. 更新本文档的特性表。
 
@@ -56,6 +54,5 @@ CMake 会在配置阶段拦截**显式**全局 ISA 标志（`TEMPLATE_ALLOW_UNSA
 
 - L4D2 是 32 位 i386；SourceMod 也有 64 位游戏，模板要两边都能编；
 - 指针宽度、`size_t` 宽度不得手写常量，统一用 `size_t` / `uintptr_t`；
-- `ValidDistanceBatch` 的 `count * 3` 溢出检查已用 Z3 在 **32/64 位**下证明（L4）；
 - 32/64 位构建在 CI 矩阵里都跑（`arch: native, 32`）；
 - GLIBC 基线随架构不同，`check_glibc` 只对当前产物生效。

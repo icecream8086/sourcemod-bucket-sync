@@ -2,7 +2,8 @@
 # 显式值 > 环境变量 > 默认值；${ENV} 由环境变量展开。
 
 [sync]
-# 根目录固定为 V社游戏根目录（srcds 所在目录），不可配置
+# 根目录固定为 srcds 运行根目录（srcds_linux 所在目录，即 V社游戏根目录，
+# 例如 /home/container；不是 left4dead2/ 也不是 addons/），不可配置。
 map = "left4dead2/addons/sync_map.toml"
 # 对象 key 原样交给 OpenDAL（它自己处理 HTTP 编码）
 key_encoding = "raw"

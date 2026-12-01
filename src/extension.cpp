@@ -59,6 +59,29 @@ std::vector<std::string> ParseKeyList(std::string_view input)
     return keys;
 }
 
+bool MatchesKey(const SyncEntry &entry, std::string_view filter)
+{
+    if (entry.key == filter)
+        return true;
+    return std::filesystem::path(entry.key).filename() == filter;
+}
+
+bool MatchesDest(const SyncEntry &entry, std::string_view filter)
+{
+    const std::filesystem::path dest = entry.dest.lexically_normal();
+    return dest.string() == filter || dest.filename() == filter;
+}
+
+bool MatchesAnyKey(const SyncEntry &entry, const std::vector<std::string> &filters)
+{
+    for (const auto &filter : filters)
+    {
+        if (MatchesKey(entry, filter))
+            return true;
+    }
+    return false;
+}
+
 } // namespace
 
 class BucketSyncExtension final : public SDKExtension, public IClientListener
@@ -155,19 +178,14 @@ public:
         state_ = RunState::Maintenance;
         const bool queued = worker_pool_->TrySubmit([this, filter](CancellationToken &) {
             SyncConfig config;
-            if (!TakeConfig(config) && !LoadConfigSync())
-            {
-                FinishRun();
-                return;
-            }
-            if (!TakeConfig(config))
+            if (!LoadConfigSync() || !TakeConfig(config))
             {
                 FinishRun();
                 return;
             }
             if (!filter.empty())
                 std::erase_if(config.files, [&filter](const SyncEntry &entry) {
-                    return entry.key != filter;
+                    return !MatchesKey(entry, filter);
                 });
             std::string clean_error;
             const std::size_t removed = CleanupPartialFiles(config, clean_error);
@@ -207,14 +225,10 @@ public:
         const std::shared_ptr<CancellationToken> token = run_token_;
 
         if (!worker_pool_->TrySubmit([this, token, filters = std::move(filters)](CancellationToken &) {
+                // Pseudo hot reload: every sync command reparses the files
+                // instead of trusting the copy loaded at extension startup.
                 SyncConfig config;
-                if (!TakeConfig(config) && !LoadConfigSync())
-                {
-                    progress_.SetState(SyncState::Failed);
-                    FinishRun();
-                    return;
-                }
-                if (!TakeConfig(config))
+                if (!LoadConfigSync() || !TakeConfig(config))
                 {
                     progress_.SetState(SyncState::Failed);
                     FinishRun();
@@ -223,8 +237,7 @@ public:
                 if (!filters.empty())
                 {
                     std::erase_if(config.files, [&filters](const SyncEntry &entry) {
-                        return std::find(filters.begin(), filters.end(), entry.key) ==
-                               filters.end();
+                        return !MatchesAnyKey(entry, filters);
                     });
                     if (config.files.empty())
                     {
@@ -270,6 +283,50 @@ public:
         state_ = RunState::Idle;
     }
 
+    cell_t ResetConf()
+    {
+        std::lock_guard lock(state_mutex_);
+        if (state_ != RunState::Idle || !worker_pool_)
+            return -1;
+        state_ = RunState::Maintenance;
+        const bool queued = worker_pool_->TrySubmit([this](CancellationToken &) {
+            std::filesystem::path map_path = game_root_ / "left4dead2/addons/sync_map.toml";
+            SyncConfig cached;
+            if (TakeConfig(cached))
+            {
+                map_path = cached.options.map.is_absolute()
+                               ? cached.options.map
+                               : game_root_ / cached.options.map;
+            }
+
+            std::error_code ec;
+            std::filesystem::create_directories(config_path_.parent_path(), ec);
+            std::filesystem::create_directories(map_path.parent_path(), ec);
+
+            ConfigError config_error;
+            const bool config_ok = WriteDefaultConfig(config_path_, config_error, true);
+            const bool map_ok = WriteDefaultSyncMap(map_path, config_error, true);
+
+            {
+                std::lock_guard config_lock(config_mutex_);
+                config_.reset();
+            }
+
+            if (!config_ok || !map_ok)
+                DiagError("resetconf: " + config_error.Format());
+            else
+                LogDiag("resetconf: wrote " + config_path_.string() + " and " +
+                        map_path.string());
+            FinishRun();
+        });
+        if (!queued)
+        {
+            state_ = RunState::Idle;
+            return -1;
+        }
+        return 1;
+    }
+
     cell_t FileCount()
     {
         std::lock_guard lock(config_mutex_);
@@ -285,7 +342,7 @@ public:
             return -1;
         for (std::size_t i = 0; i < config_->files.size(); ++i)
         {
-            if (config_->files[i].key == key)
+            if (MatchesKey(config_->files[i], key))
                 return static_cast<cell_t>(i);
         }
         return -1;
@@ -322,9 +379,10 @@ public:
             partial ? std::filesystem::file_size(part, ec) : 0;
 
         std::snprintf(buffer, maxlen,
-                      "[%d] %s -> %s sync=%s local=%s size=%llu part=%s/%llu",
+                      "[%d] %s -> %s mode=%s sync=%s local=%s size=%llu part=%s/%llu",
                       static_cast<int>(index), entry.key.c_str(),
-                      entry.dest.string().c_str(), entry.sync ? "true" : "false",
+                      entry.dest.string().c_str(), entry.renamed ? "rename" : "overwrite",
+                      entry.sync ? "true" : "false",
                       local ? "yes" : "no",
                       static_cast<unsigned long long>(local_size),
                       partial ? "yes" : "no",
@@ -340,19 +398,14 @@ public:
         state_ = RunState::Maintenance;
         const bool queued = worker_pool_->TrySubmit([this, filter](CancellationToken &) {
             SyncConfig config;
-            if (!TakeConfig(config) && !LoadConfigSync())
-            {
-                FinishRun();
-                return;
-            }
-            if (!TakeConfig(config))
+            if (!LoadConfigSync() || !TakeConfig(config))
             {
                 FinishRun();
                 return;
             }
             if (!filter.empty())
                 std::erase_if(config.files, [&filter](const SyncEntry &entry) {
-                    return entry.key != filter;
+                    return !MatchesDest(entry, filter);
                 });
             std::string prune_error;
             const std::size_t removed = PruneDownloadedFiles(config, prune_error);
@@ -385,17 +438,33 @@ public:
     void Status(char *buffer, std::size_t maxlen)
     {
         const ProgressSnapshot snapshot = progress_.Snapshot();
-        const std::string bar = FormatProgressBar(snapshot.Percent());
-        std::snprintf(buffer, maxlen,
-                      "[bucket-sync] %s state=%s files=%llu/%llu bytes=%llu/%llu "
-                      "(%.1f%%) speed=%llu B/s",
-                      bar.c_str(), std::string(ToString(snapshot.state)).c_str(),
-                      static_cast<unsigned long long>(snapshot.files_done),
-                      static_cast<unsigned long long>(snapshot.files_total),
-                      static_cast<unsigned long long>(snapshot.bytes_done),
-                      static_cast<unsigned long long>(snapshot.bytes_total),
-                      snapshot.Percent(),
-                      static_cast<unsigned long long>(snapshot.speed_bytes_per_second));
+        std::string key;
+        {
+            std::lock_guard lock(config_mutex_);
+            if (config_ && snapshot.current_file < config_->files.size())
+                key = config_->files[static_cast<std::size_t>(snapshot.current_file)].key;
+        }
+
+        const std::string overall_bar = FormatProgressBar(snapshot.Percent());
+        const std::string file_bar = FormatProgressBar(snapshot.CurrentFilePercent());
+        const std::string state(ToString(snapshot.state));
+        std::snprintf(
+            buffer, maxlen,
+            "[bucket-sync] overall %s %s files=%llu/%llu bytes=%llu/%llu (%.1f%%) "
+            "speed=%llu B/s | file %s %s %llu/%llu (%.1f%%) key=%.*s",
+            overall_bar.c_str(), state.c_str(),
+            static_cast<unsigned long long>(snapshot.files_done),
+            static_cast<unsigned long long>(snapshot.files_total),
+            static_cast<unsigned long long>(snapshot.bytes_done),
+            static_cast<unsigned long long>(snapshot.bytes_total),
+            snapshot.Percent(),
+            static_cast<unsigned long long>(snapshot.speed_bytes_per_second),
+            file_bar.c_str(),
+            snapshot.files_done < snapshot.files_total ? "running" : "idle",
+            static_cast<unsigned long long>(snapshot.current_file_bytes_done),
+            static_cast<unsigned long long>(snapshot.current_file_bytes_total),
+            snapshot.CurrentFilePercent(),
+            static_cast<int>(std::min<std::size_t>(key.size(), 96)), key.c_str());
     }
 
     bool LoadConfigSync()
@@ -545,6 +614,11 @@ public:
         return g_Extension.PlayersPresent() ? 1 : 0;
     }
 
+    static cell_t Native_ResetConf(IPluginContext *, const cell_t *)
+    {
+        return g_Extension.ResetConf();
+    }
+
     static cell_t Native_FileCount(IPluginContext *, const cell_t *)
     {
         return g_Extension.FileCount();
@@ -611,6 +685,7 @@ sp_nativeinfo_t g_Natives[] = {
     {"BucketSync_Clean", BucketSyncExtension::Native_Clean},
     {"BucketSync_CleanKey", BucketSyncExtension::Native_CleanKey},
     {"BucketSync_HasPlayers", BucketSyncExtension::Native_Players},
+    {"BucketSync_ResetConf", BucketSyncExtension::Native_ResetConf},
     {"BucketSync_FileCount", BucketSyncExtension::Native_FileCount},
     {"BucketSync_FileIndex", BucketSyncExtension::Native_FileIndex},
     {"BucketSync_FileStatus", BucketSyncExtension::Native_FileStatus},

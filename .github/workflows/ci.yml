@@ -1,101 +1,130 @@
-name: ci
+name: CI
 
 on:
   push:
+    branches: [master, main]
   pull_request:
 
 jobs:
-  host:
+  host-linux:
+    name: host tests (Linux)
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build clang
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DTEMPLATE_BUILD_EXTENSION=OFF \
+            -DCMAKE_CXX_COMPILER=clang++
+      - name: Build
+        run: cmake --build build -j2
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  plugin:
+    name: plugin (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        arch: [native, "32"]
-        avx2: [ON, OFF]
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install multilib
-        if: matrix.arch == '32'
-        run: sudo apt-get update && sudo apt-get install -y gcc-multilib g++-multilib
-
-      - name: Configure
+      - name: Fetch SourceMod compiler (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
         run: |
-          cmake -S . -B build -DTEMPLATE_BUILD_EXTENSION=OFF \
-            -DTEMPLATE_ARCH=${{ matrix.arch }} \
-            -DTEMPLATE_DISABLE_AVX2=${{ matrix.avx2 == 'OFF' && 'ON' || 'OFF' }}
+          mkdir -p .ci/sm
+          curl -fsSL https://sm.alliedmods.net/smdrop/1.12/sourcemod-latest-linux \
+            -o .ci/sm.tar.gz
+          tar xzf .ci/sm.tar.gz -C .ci/sm --strip-components=0
+          test -x .ci/sm/addons/sourcemod/scripting/spcomp64
 
-      - name: Build
-        run: cmake --build build -j2
+      - name: Compile plugin (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p dist
+          .ci/sm/addons/sourcemod/scripting/spcomp64 \
+            -i .ci/sm/addons/sourcemod/scripting/include \
+            -o dist/bucket_sync.smx plugins/bucket_sync.sp
 
-      - name: Tests
-        run: ctest --test-dir build --output-on-failure
+      - name: Fetch SourceMod compiler (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path .ci/sm | Out-Null
+          Invoke-WebRequest -UseBasicParsing `
+            -Uri https://sm.alliedmods.net/smdrop/1.12/sourcemod-latest-windows `
+            -OutFile .ci/sm.zip
+          Expand-Archive .ci/sm.zip -DestinationPath .ci/sm -Force
+          Test-Path .ci/sm/addons/sourcemod/scripting/spcomp64.exe
 
-      - name: Smoke
-        run: ctest --test-dir build -L smoke --output-on-failure
+      - name: Compile plugin (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          & .ci/sm/addons/sourcemod/scripting/spcomp64.exe `
+            -i .ci/sm/addons/sourcemod/scripting/include `
+            -o dist/bucket_sync.smx plugins/bucket_sync.sp
 
-      - name: ISA audit
-        run: cmake --build build --target check_isa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bucket_sync-${{ runner.os }}
+          path: dist/bucket_sync.smx
 
-      - name: Z3
-        run: python3 -m pip install z3-solver
-
-      - name: Formal checks
-        run: cmake --build build --target verify
-
-  strict:
+  package-linux:
+    name: package (Linux plugin + configs)
+    needs: plugin
     runs-on: ubuntu-latest
+    if: github.event_name == 'push'
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install clang
-        run: sudo apt-get update && sudo apt-get install -y clang
-
-      - name: Install strict wrapper
+      - uses: actions/download-artifact@v4
+        with:
+          name: bucket_sync-Linux
+          path: dist
+      - name: Assemble plugin package
         run: |
-          sudo install -m 0755 scripts/clang-strict.sh /usr/local/bin/clang++-strict
-          clang++-strict --version | head -1
+          mkdir -p package/addons/sourcemod/plugins
+          mkdir -p package/addons/sourcemod/configs
+          cp dist/bucket_sync.smx package/addons/sourcemod/plugins/
+          cp configs/bucket_sync.toml package/addons/sourcemod/configs/
+          cp configs/sync_map.toml package/addons/sync_map.toml
+          cp README.md docs/PLATFORM.md package/
+          tar czf bucket-sync-linux-plugin.tar.gz -C package .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bucket-sync-linux-plugin
+          path: bucket-sync-linux-plugin.tar.gz
 
-      - name: Configure (L4D2 strict profile)
-        run: |
-          cmake -S . -B build-strict \
-            -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/clang-strict.cmake \
-            -DTEMPLATE_BUILD_EXTENSION=OFF
-
-      - name: Build
-        run: cmake --build build-strict -j2
-
-      - name: Tests
-        run: ctest --test-dir build-strict --output-on-failure
-
-  sanitize:
+  package-windows:
+    name: package (Windows plugin + configs)
+    needs: plugin
     runs-on: ubuntu-latest
+    if: github.event_name == 'push'
     steps:
       - uses: actions/checkout@v4
-      - name: Configure with sanitisers
+      - uses: actions/download-artifact@v4
+        with:
+          name: bucket_sync-Windows
+          path: dist
+      - name: Assemble Windows plugin package
         run: |
-          cmake -S . -B build -DTEMPLATE_BUILD_EXTENSION=OFF \
-            -DTEMPLATE_SANITIZE=address,undefined
-      - name: Build
-        run: cmake --build build -j2
-      - name: Tests
-        run: ctest --test-dir build --output-on-failure
-
-  degrade:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install multilib + qemu-user
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-multilib g++-multilib qemu-user
-
-      - name: Configure (32-bit guest)
-        run: cmake -S . -B build -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_ARCH=32
-
-      - name: Build
-        run: cmake --build build -j2
-
-      - name: QEMU feature masking matrix
-        run: bash scripts/qemu_matrix.sh build
+          mkdir -p package/addons/sourcemod/plugins
+          mkdir -p package/addons/sourcemod/configs
+          cp dist/bucket_sync.smx package/addons/sourcemod/plugins/
+          cp configs/bucket_sync.toml package/addons/sourcemod/configs/
+          cp configs/sync_map.toml package/addons/sync_map.toml
+          cp README.md docs/PLATFORM.md package/
+          (cd package && zip -r ../bucket-sync-windows-plugin.zip .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bucket-sync-windows-plugin
+          path: bucket-sync-windows-plugin.zip

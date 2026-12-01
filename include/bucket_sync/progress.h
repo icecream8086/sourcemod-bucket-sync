@@ -40,6 +40,8 @@ struct ProgressSnapshot
     std::uint64_t files_total = 0;
     std::uint64_t files_done = 0;
     std::uint64_t current_file = 0; // 0-based
+    std::uint64_t current_file_bytes_total = 0;
+    std::uint64_t current_file_bytes_done = 0;
     std::uint64_t speed_bytes_per_second = 0;
 
     [[nodiscard]] double Percent() const noexcept
@@ -48,6 +50,14 @@ struct ProgressSnapshot
             return 0.0;
         return static_cast<double>(bytes_done) * 100.0 /
                static_cast<double>(bytes_total);
+    }
+
+    [[nodiscard]] double CurrentFilePercent() const noexcept
+    {
+        if (current_file_bytes_total == 0)
+            return 0.0;
+        return static_cast<double>(current_file_bytes_done) * 100.0 /
+               static_cast<double>(current_file_bytes_total);
     }
 };
 
@@ -64,6 +74,8 @@ public:
         files_total_.store(0, std::memory_order_relaxed);
         files_done_.store(0, std::memory_order_relaxed);
         current_file_.store(0, std::memory_order_relaxed);
+        current_file_bytes_total_.store(0, std::memory_order_relaxed);
+        current_file_bytes_done_.store(0, std::memory_order_relaxed);
         started_ = std::chrono::steady_clock::now();
     }
 
@@ -74,6 +86,8 @@ public:
         bytes_done_.store(0, std::memory_order_relaxed);
         files_done_.store(0, std::memory_order_relaxed);
         current_file_.store(0, std::memory_order_relaxed);
+        current_file_bytes_total_.store(0, std::memory_order_relaxed);
+        current_file_bytes_done_.store(0, std::memory_order_relaxed);
         started_ = std::chrono::steady_clock::now();
         SetState(SyncState::Running);
     }
@@ -86,11 +100,14 @@ public:
     void AddBytes(std::uint64_t bytes) noexcept
     {
         bytes_done_.fetch_add(bytes, std::memory_order_relaxed);
+        current_file_bytes_done_.fetch_add(bytes, std::memory_order_relaxed);
     }
 
-    void FileStarted(std::uint64_t index) noexcept
+    void FileStarted(std::uint64_t index, std::uint64_t bytes) noexcept
     {
         current_file_.store(index, std::memory_order_relaxed);
+        current_file_bytes_total_.store(bytes, std::memory_order_relaxed);
+        current_file_bytes_done_.store(0, std::memory_order_relaxed);
     }
 
     void FileFinished() noexcept
@@ -107,6 +124,10 @@ public:
         snapshot.files_total = files_total_.load(std::memory_order_relaxed);
         snapshot.files_done = files_done_.load(std::memory_order_relaxed);
         snapshot.current_file = current_file_.load(std::memory_order_relaxed);
+        snapshot.current_file_bytes_total =
+            current_file_bytes_total_.load(std::memory_order_relaxed);
+        snapshot.current_file_bytes_done =
+            current_file_bytes_done_.load(std::memory_order_relaxed);
 
         const auto elapsed = std::chrono::steady_clock::now() - started_;
         const auto seconds =
@@ -127,6 +148,8 @@ private:
     std::atomic<std::uint64_t> files_total_{0};
     std::atomic<std::uint64_t> files_done_{0};
     std::atomic<std::uint64_t> current_file_{0};
+    std::atomic<std::uint64_t> current_file_bytes_total_{0};
+    std::atomic<std::uint64_t> current_file_bytes_done_{0};
     std::chrono::steady_clock::time_point started_{std::chrono::steady_clock::now()};
 };
 

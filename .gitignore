@@ -5,3 +5,6 @@ build*/
 compile_commands.json
 .cache/
 dist/
+
+# SourcePawn compiled output; CI/package.sh builds it
+*.smx

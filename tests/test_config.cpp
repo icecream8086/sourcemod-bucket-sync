@@ -111,10 +111,6 @@ int main()
 [[files]]
 key = "maps/a.vpk"
 dest = "addons/a.vpk"
-chunk_size = 2097152
-threads = 1
-buffer_chunks = 2
-retries = 0
 
 # another comment
 [[files]]
@@ -210,6 +206,57 @@ dest = "left4dead2/addons/map Monte Grande City2.vpk"
               "dest spaces preserved");
     }
 
+    // dest can be omitted, or be a directory ending in '/': the object
+    // basename becomes the local filename.
+    WriteFile(map_path, R"(
+[[files]]
+key = "maps/simple map.vpk"
+)");
+    WriteFile(config_path, ConfigText());
+    SetEnv("TEST_ACCESS_KEY", "x");
+    config = bucket_sync::LoadConfig(config_path, root, error);
+    Check(config.has_value(), "dest may be omitted");
+    if (config)
+    {
+        Check(config->files[0].dest ==
+                  "left4dead2/addons/simple map.vpk",
+              "omitted dest uses key basename");
+        Check(!config->files[0].renamed, "omitted dest is overwrite semantics");
+    }
+
+    WriteFile(map_path, R"(
+[[files]]
+key = "maps/dir map.vpk"
+dest = "left4dead2/addons/"
+)");
+    config = bucket_sync::LoadConfig(config_path, root, error);
+    Check(config.has_value(), "dest directory accepted");
+    if (config)
+    {
+        Check(config->files[0].dest ==
+                  "left4dead2/addons/dir map.vpk",
+              "dest directory uses key basename");
+        Check(!config->files[0].renamed, "directory dest is overwrite semantics");
+    }
+
+    WriteFile(map_path, R"(
+[[files]]
+key = "maps/original.vpk"
+dest = "left4dead2/addons/renamed.vpk"
+)");
+    config = bucket_sync::LoadConfig(config_path, root, error);
+    Check(config.has_value(), "renamed dest accepted");
+    if (config)
+        Check(config->files[0].renamed, "different basename is rename semantics");
+
+    WriteFile(map_path, R"(
+[[files]]
+key = "maps/tuned.vpk"
+chunk_size = 1048576
+)");
+    config = bucket_sync::LoadConfig(config_path, root, error);
+    Check(!config.has_value(), "per-entry tuning rejected (single control source)");
+
     // A disabled historical entry may share a dest with the enabled one.
     WriteFile(map_path, R"(
 [[files]]
@@ -258,6 +305,10 @@ dest = "../escape.vpk"
     Check(bucket_sync::WriteDefaultSyncMap(gen_map, error), "write default sync map");
     Check(!bucket_sync::WriteDefaultConfig(gen_config, error),
           "default config is not overwritten");
+    Check(bucket_sync::WriteDefaultConfig(gen_config, error, true),
+          "force reset overwrites config template");
+    Check(bucket_sync::WriteDefaultSyncMap(gen_map, error, true),
+          "force reset overwrites sync map template");
 
     if (g_failures != 0)
     {

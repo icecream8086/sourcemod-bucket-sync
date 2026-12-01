@@ -5,17 +5,13 @@
 
 ## 1. 端到端流程
 
-```text
-(config) bucket/endpoint/prefix/并发/校验
-        │
-        ▼  worker thread（不碰 SM/引擎 API）
-[OpenDAL / libcurl] GetObject(key) -> 临时文件
-        │  sha256 校验、原子 rename
-        ▼
-[game thread] 注册到 downloadables 字符串表（或交给 FastDL）
-        │
-        ▼
-客户端下载（downloadables 表 / sv_downloadurl）
+```mermaid
+flowchart LR
+    CFG[config: bucket/endpoint/prefix/threads] --> W[worker thread]
+    W -->|OpenDAL / libcurl GetObject| TMP[.part]
+    TMP -->|SHA-256 + VPK validation| RENAME[atomic rename]
+    RENAME --> GT[game thread]
+    GT -->|downloadables / FastDL| CLIENT[client download]
 ```
 
 ## 2. OpenDAL 现状（2026-11-30 查证）

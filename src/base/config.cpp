@@ -451,12 +451,15 @@ std::optional<std::vector<SyncEntry>> LoadSyncMap(const std::filesystem::path &p
         }
 
         auto dest = (*entry)["dest"].value<std::string>();
+        bool dest_is_directory = false;
         if (!dest || dest->empty())
         {
-            error.message = "[[files]].dest is required";
-            return std::nullopt;
+            // The default is the addons directory; the object basename is the
+            // local filename. No repeated "....vpk" in every entry.
+            dest = "left4dead2/addons/";
+            dest_is_directory = true;
         }
-        if (filename_encoding == "url")
+        else if (filename_encoding == "url")
         {
             std::string decoded;
             std::string decode_error;
@@ -467,8 +470,25 @@ std::optional<std::vector<SyncEntry>> LoadSyncMap(const std::filesystem::path &p
             }
             *dest = std::move(decoded);
         }
+        if (!dest_is_directory)
+        {
+            const std::string &value = *dest;
+            dest_is_directory = !value.empty() &&
+                                (value.back() == '/' || value.back() == '\\');
+        }
 
-        const std::filesystem::path relative(*dest);
+        std::filesystem::path relative(*dest);
+        if (dest_is_directory)
+        {
+            const std::filesystem::path filename =
+                std::filesystem::path(*key).filename();
+            if (filename.empty())
+            {
+                error.message = "[[files]].key has no filename for dest directory";
+                return std::nullopt;
+            }
+            relative /= filename;
+        }
         if (relative.empty() || relative == "." || !relative.is_relative() ||
             HasParentEscape(relative))
         {
@@ -478,6 +498,7 @@ std::optional<std::vector<SyncEntry>> LoadSyncMap(const std::filesystem::path &p
         SyncEntry item;
         item.key = *key;
         item.dest = relative;
+        item.renamed = relative.filename() != std::filesystem::path(*key).filename();
 
         if (auto sync = (*entry)["sync"].value<bool>())
             item.sync = *sync;
@@ -508,69 +529,16 @@ std::optional<std::vector<SyncEntry>> LoadSyncMap(const std::filesystem::path &p
             item.sha256 = *sha;
         }
 
-        auto optional_uint = [&](std::string_view name, std::uint64_t &out) {
-            const auto node = (*entry)[std::string(name)];
-            if (!node)
-                return true;
-            const auto value = node.value<std::int64_t>();
-            if (!value || *value < 0)
-            {
-                error.message = "[[files]]." + std::string(name) +
-                                " must be a non-negative integer";
-                return false;
-            }
-            out = static_cast<std::uint64_t>(*value);
-            return true;
-        };
-
-        std::uint64_t number = 0;
-        if (!optional_uint("chunk_size", number))
-            return std::nullopt;
-        if (number > 0)
+        // Single control source: global [sync] in bucket_sync.toml. Reject
+        // per-entry tuning instead of silently ignoring it.
+        for (const char *name : {"chunk_size", "threads", "buffer_chunks", "retries"})
         {
-            if (number > 512ull * 1024 * 1024)
+            if ((*entry)[name])
             {
-                error.message = "[[files]].chunk_size exceeds 512 MiB";
+                error.message = std::string("[[files]].") + name +
+                                " is not supported; tune [sync] in bucket_sync.toml";
                 return std::nullopt;
             }
-            item.chunk_size = number;
-        }
-        number = 0;
-        if (!optional_uint("threads", number))
-            return std::nullopt;
-        if (number > 0)
-        {
-            if (number > 64)
-            {
-                error.message = "[[files]].threads must be <= 64";
-                return std::nullopt;
-            }
-            item.threads = static_cast<unsigned>(number);
-        }
-        number = 0;
-        if (!optional_uint("buffer_chunks", number))
-            return std::nullopt;
-        if (number > 0)
-        {
-            if (number > 64)
-            {
-                error.message = "[[files]].buffer_chunks must be <= 64";
-                return std::nullopt;
-            }
-            item.buffer_chunks = static_cast<unsigned>(number);
-        }
-        const bool has_retries = (*entry)["retries"].value<std::int64_t>().has_value();
-        number = 0;
-        if (!optional_uint("retries", number))
-            return std::nullopt;
-        if (has_retries)
-        {
-            if (number > 10)
-            {
-                error.message = "[[files]].retries must be <= 10";
-                return std::nullopt;
-            }
-            item.retries = static_cast<unsigned>(number);
         }
 
         entries.push_back(std::move(item));
@@ -585,10 +553,11 @@ std::optional<std::vector<SyncEntry>> LoadSyncMap(const std::filesystem::path &p
     return entries;
 }
 
-bool WriteDefaultConfig(const std::filesystem::path &path, ConfigError &error)
+bool WriteDefaultConfig(const std::filesystem::path &path, ConfigError &error,
+                        bool overwrite)
 {
     std::error_code ec;
-    if (std::filesystem::exists(path, ec))
+    if (!overwrite && std::filesystem::exists(path, ec))
     {
         error.message = "config already exists: " + path.string();
         return false;
@@ -605,7 +574,8 @@ bool WriteDefaultConfig(const std::filesystem::path &path, ConfigError &error)
 # 任意密钥都可以写成 "${ENV_NAME}"，由环境变量注入。
 
 [sync]
-# 根目录固定为 V社游戏根目录（srcds 所在目录），不可配置
+# 根目录固定为 srcds 运行根目录（srcds_linux 所在目录，即 V社游戏根目录，
+# 例如 /home/container；不是 left4dead2/ 也不是 addons/），不可配置。
 # 同步清单（相对 V社游戏根目录，或绝对路径）；默认在 addons 下
 map = "left4dead2/addons/sync_map.toml"
 # 分片下载线程数
@@ -641,10 +611,11 @@ secret_key = "${BUCKET_SECRET_KEY}"
     return static_cast<bool>(out);
 }
 
-bool WriteDefaultSyncMap(const std::filesystem::path &path, ConfigError &error)
+bool WriteDefaultSyncMap(const std::filesystem::path &path, ConfigError &error,
+                         bool overwrite)
 {
     std::error_code ec;
-    if (std::filesystem::exists(path, ec))
+    if (!overwrite && std::filesystem::exists(path, ec))
     {
         error.message = "sync map already exists: " + path.string();
         return false;
@@ -657,20 +628,62 @@ bool WriteDefaultSyncMap(const std::filesystem::path &path, ConfigError &error)
         return false;
     }
 
-    out << R"(# sync_map.toml —— 默认位于 addons 下；可自由增删条目
-# dest 相对于 V社游戏根目录；不允许 ".." 逃逸。
-# sync = false 可跳过该条目，无需批量注释。
-# 同名文件按"更新覆盖"语义处理。
+    out << R"(# sync_map.toml —— 默认位于 left4dead2/addons/，由 [sync].map 指定
+#
+# 这是“桶内对象 -> 本地文件”的完整同步约定，不是只给地图用的。
+# VPK、BSP、材质、配置、素材都可以走同一套规则；新增资源类型不需要改代码。
+#
+# ── 字段约定 ────────────────────────────────────────────────────────────
+# key
+#   桶内对象路径（raw）。空格/中文直接写；不要写成 http:// 或 s3:// URL。
+#   OpenDAL 负责 HTTP 层的百分号转义，这里不做二次编码。
+#
+# dest
+#   本地目标，相对于 srcds 运行根目录（srcds_linux 所在目录，即 V社游戏根目录，
+#   例如 /home/container；不是 left4dead2/ 也不是 addons/）。
+#   · 省略              -> left4dead2/addons/<key 的文件名>
+#   · 目录（末尾 /）    -> 目录 + <key 的文件名>
+#   · basename 与 key 相同 -> 覆盖语义：替换同名本地文件
+#   · basename 与 key 不同 -> 重命名语义：写到新文件名
+#   重命名不会自动删除旧文件；旧文件需要 sync prune 或手动清理。
+#   dest 里的 %XX 默认按 URL 解码（filename_encoding = "url"）；
+#   如果要字面量 %XX，在 bucket_sync.toml 设 filename_encoding = "raw"。
+#
+# sync
+#   true（默认）下载；false 保留条目但跳过。适合临时停用，不必注释掉。
+#
+# sha256
+#   可选。64 位十六进制；配置后下载完成会强校验，不匹配保留旧文件。
+#
+#
+# ── 示例 ────────────────────────────────────────────────────────────────
 
+# 1) 显式覆盖：最常见的 addon VPK
 [[files]]
 key = "maps/c1m1_hotel.vpk"
 dest = "left4dead2/addons/c1m1_hotel.vpk"
 sync = true
 # sha256 = "..."   # 可选
 
+# 2) 省略 dest：覆盖 left4dead2/addons/stu_campus_08.vpk
 [[files]]
-key = "maps/stu_campus_08.bsp"
-dest = "maps/stu_campus_08.bsp"
+key = "maps/stu_campus_08.vpk"
+
+# 3) 目录 dest：同样落到 addons，文件名取 key 的 basename
+[[files]]
+key = "maps/another_map.vpk"
+dest = "left4dead2/addons/"
+
+# 4) 重命名语义：key 与本地文件名不同
+[[files]]
+key = "maps/original_name.vpk"
+dest = "left4dead2/addons/display_name.vpk"
+
+# 5) 非地图资源：材质/配置也走同一套同步
+[[files]]
+key = "materials/models/example/example.vmt"
+dest = "left4dead2/materials/models/example/example.vmt"
+sync = false
 )";
     return static_cast<bool>(out);
 }

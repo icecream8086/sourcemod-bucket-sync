@@ -58,12 +58,8 @@ struct SyncEntry
     std::filesystem::path dest; // relative to SyncOptions::root
     std::optional<std::string> sha256;
     bool sync = true;           // false = keep the entry but skip it
+    bool renamed = false;       // dest basename differs from key basename
 
-    // Optional per-map overrides for the global [sync] settings.
-    std::optional<std::uint64_t> chunk_size;
-    std::optional<unsigned> threads;
-    std::optional<unsigned> buffer_chunks;
-    std::optional<unsigned> retries;
 };
 
 struct SyncConfig
@@ -95,8 +91,10 @@ struct SyncConfig
                                                            ConfigError &error);
 
 // Writes self-documenting templates; never overwrites an existing file.
-[[nodiscard]] bool WriteDefaultConfig(const std::filesystem::path &path, ConfigError &error);
-[[nodiscard]] bool WriteDefaultSyncMap(const std::filesystem::path &path, ConfigError &error);
+[[nodiscard]] bool WriteDefaultConfig(const std::filesystem::path &path, ConfigError &error,
+                                      bool overwrite = false);
+[[nodiscard]] bool WriteDefaultSyncMap(const std::filesystem::path &path, ConfigError &error,
+                                       bool overwrite = false);
 
 // Config path from BUCKET_SYNC_CONFIG, else the given fallback.
 [[nodiscard]] std::filesystem::path DefaultConfigPath(std::string_view fallback);

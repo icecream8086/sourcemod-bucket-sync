@@ -6,9 +6,9 @@
 public Plugin myinfo =
 {
     name = "Bucket Sync",
-    author = "Anne",
-    description = "Explicit empty-server map sync from object storage",
-    version = "0.1.0",
+    author = "icecream8086",
+    description = "Explicit empty-server asset sync from object storage",
+    version = "1.0.0-beta",
     url = ""
 };
 
@@ -26,6 +26,19 @@ native int BucketSync_FileStatus(int index, char[] buffer, int maxlen);
 native int BucketSync_Prune();
 native int BucketSync_PruneKey(const char[] key);
 native int BucketSync_LastError(char[] buffer, int maxlen);
+native int BucketSync_ResetConf();
+
+Handle g_WatchTimer = null;
+int g_WatchClient = 0;
+
+public void OnPluginEnd()
+{
+    if (g_WatchTimer != null)
+    {
+        KillTimer(g_WatchTimer);
+        g_WatchTimer = null;
+    }
+}
 
 public void OnPluginStart()
 {
@@ -63,15 +76,19 @@ Action HandleSync(int client, int args, bool server_console)
 
     if (StrEqual(arg, "help", false) || StrEqual(arg, "?", false))
     {
-        ReplyToCommand(client, "[bucket-sync] sync           - start when empty");
-        ReplyToCommand(client, "[bucket-sync] sync force     - ignore empty/idle gate");
-        ReplyToCommand(client, "[bucket-sync] sync map <key[,key...]> - sync one or more configured maps");
-        ReplyToCommand(client, "[bucket-sync] sync status [key] - overall + per-map status");
-        ReplyToCommand(client, "[bucket-sync] sync cancel    - stop and keep partial files");
-        ReplyToCommand(client, "[bucket-sync] sync clean [key] - remove .part/.bitmap of configured files");
-        ReplyToCommand(client, "[bucket-sync] sync prune [key] - remove already-downloaded target files");
-        ReplyToCommand(client, "[bucket-sync] sync status    - overall + per-map status");
-        ReplyToCommand(client, "[bucket-sync] sync help      - this text");
+        ReplyToCommand(client, "[bucket-sync] commands (console / sm_sync admin):");
+        ReplyToCommand(client, "  sync                          reread config; sync all if empty");
+        ReplyToCommand(client, "  sync force                    reread; ignore empty/player gate");
+        ReplyToCommand(client, "  sync map <key|file[,..]>      reread; sync selected entries");
+        ReplyToCommand(client, "  sync cancel | stop            cancel and keep partial files");
+        ReplyToCommand(client, "  sync clean [key]              remove .part/.bitmap/.sha256");
+        ReplyToCommand(client, "  sync prune [dest]             remove target files by dest");
+        ReplyToCommand(client, "  sync status [key]             overall + per-entry status");
+        ReplyToCommand(client, "  sync watch status             poll full status every 2s");
+        ReplyToCommand(client, "  sync watch stop | off         stop the status poll");
+        ReplyToCommand(client, "  sync reload                   reread config without syncing");
+        ReplyToCommand(client, "  sync resetconf yes do as i say  reset config templates (destructive)");
+        ReplyToCommand(client, "  sync help                     this text");
         ReplyToCommand(client, "[bucket-sync] config: addons/sourcemod/configs/bucket_sync.toml");
         return Plugin_Handled;
     }
@@ -122,6 +139,58 @@ Action HandleSync(int client, int args, bool server_console)
         return Plugin_Handled;
     }
 
+    if (StrEqual(arg, "watch", false))
+    {
+        if (StrEqual(arg2, "off", false) || StrEqual(arg2, "stop", false) ||
+            StrEqual(arg2, "status stop", false) || StrEqual(arg2, "status off", false))
+        {
+            if (g_WatchTimer != null)
+            {
+                KillTimer(g_WatchTimer);
+                g_WatchTimer = null;
+            }
+            ReplyToCommand(client, "[bucket-sync] status watch stopped");
+            return Plugin_Handled;
+        }
+        if (!StrEqual(arg2, "status", false))
+        {
+            ReplyToCommand(client, "[bucket-sync] usage: sync watch status | sync watch off");
+            return Plugin_Handled;
+        }
+        if (g_WatchTimer != null)
+            KillTimer(g_WatchTimer);
+        g_WatchClient = client;
+        g_WatchTimer = CreateTimer(2.0, Timer_WatchStatus, 0, TIMER_REPEAT);
+        ReplyToCommand(client, "[bucket-sync] status watch started (2s)");
+        return Plugin_Handled;
+    }
+
+    if (StrEqual(arg, "resetconf", false))
+    {
+        if (args != 6 || !StrEqual(arg2, "yes do as i say", false))
+        {
+            ReplyToCommand(client,
+                           "[bucket-sync] refused: use exactly 'sync resetconf yes do as i say'");
+            return Plugin_Handled;
+        }
+        int result = BucketSync_ResetConf();
+        if (result > 0)
+            ReplyToCommand(client, "[bucket-sync] resetconf queued; config templates will be rewritten");
+        else
+            ReplyToCommand(client, "[bucket-sync] resetconf failed (sync running or worker unavailable)");
+        return Plugin_Handled;
+    }
+
+    if (StrEqual(arg, "reload", false))
+    {
+        int result = BucketSync_Reload();
+        if (result > 0)
+            ReplyToCommand(client, "[bucket-sync] config reload queued");
+        else
+            ReplyToCommand(client, "[bucket-sync] config reload failed");
+        return Plugin_Handled;
+    }
+
     if (StrEqual(arg, "force", false))
     {
         StartSync(client, 1);
@@ -136,34 +205,26 @@ Action HandleSync(int client, int args, bool server_console)
 
     if (StrEqual(arg, "status", false))
     {
-        PrintStatus(client);
-        char line[512];
-        int count = BucketSync_FileCount();
-        int only = arg2[0] != '\0' ? BucketSync_FileIndex(arg2) : -1;
-        if (arg2[0] != '\0' && only < 0)
+        if (arg2[0] == '\0')
         {
-            ReplyToCommand(client, "[bucket-sync] no configured map matches '%s'", arg2);
-        }
-        else if (only >= 0)
-        {
-            line[0] = '\0';
-            if (BucketSync_FileStatus(only, line, sizeof(line)) != 0)
-                ReplyToCommand(client, "%s", line);
+            PrintFullStatus(client);
         }
         else
         {
-            for (int i = 0; i < count; ++i)
+            int only = BucketSync_FileIndex(arg2);
+            if (only < 0)
             {
+                ReplyToCommand(client, "[bucket-sync] no configured entry matches '%s'", arg2);
+            }
+            else
+            {
+                PrintStatus(client);
+                char line[512];
                 line[0] = '\0';
-                if (BucketSync_FileStatus(i, line, sizeof(line)) != 0)
+                if (BucketSync_FileStatus(only, line, sizeof(line)) != 0)
                     ReplyToCommand(client, "%s", line);
             }
         }
-        char error[256];
-        error[0] = '\0';
-        BucketSync_LastError(error, sizeof(error));
-        if (error[0] != '\0')
-            ReplyToCommand(client, "[bucket-sync] last error: %s", error);
         return Plugin_Handled;
     }
 
@@ -196,7 +257,40 @@ void StartSync(int client, int force)
 
 void PrintStatus(int client)
 {
-    char status[256];
+    char status[1024];
     BucketSync_Status(status, sizeof(status));
     ReplyToCommand(client, "%s", status);
 }
+
+void PrintFullStatus(int client)
+{
+    PrintStatus(client);
+    char line[512];
+    int count = BucketSync_FileCount();
+    for (int i = 0; i < count; ++i)
+    {
+        line[0] = '\0';
+        if (BucketSync_FileStatus(i, line, sizeof(line)) != 0)
+            ReplyToCommand(client, "%s", line);
+    }
+    char error[256];
+    error[0] = '\0';
+    BucketSync_LastError(error, sizeof(error));
+    if (error[0] != '\0')
+        ReplyToCommand(client, "[bucket-sync] last error: %s", error);
+}
+
+public Action Timer_WatchStatus(Handle timer)
+{
+    if (g_WatchTimer != timer)
+        return Plugin_Stop;
+    if (g_WatchClient > 0 && !IsClientConnected(g_WatchClient))
+    {
+        KillTimer(g_WatchTimer);
+        g_WatchTimer = null;
+        return Plugin_Stop;
+    }
+    PrintFullStatus(g_WatchClient);
+    return Plugin_Continue;
+}
+
