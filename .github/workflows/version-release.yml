@@ -1,0 +1,128 @@
+name: Version Release
+
+on:
+  push:
+    branches: [master, main]
+    paths:
+      - plugins/bucket_sync.sp
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  detect:
+    name: detect version bump
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.version.outputs.release }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - id: version
+        shell: bash
+        run: |
+          version=$(grep -oP 'version\s*=\s*"\K[^"]+' plugins/bucket_sync.sp | head -1)
+          previous=$(git show HEAD^:plugins/bucket_sync.sp 2>/dev/null \
+            | grep -oP 'version\s*=\s*"\K[^"]+' | head -1 || true)
+          release=false
+          if [[ -n "$version" && "$version" != "$previous" ]]; then
+            if ! git rev-parse --verify --quiet "refs/tags/v$version" >/dev/null &&
+               ! git rev-parse --verify --quiet "refs/tags/$version" >/dev/null; then
+              release=true
+            fi
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "version=$version previous=$previous release=$release"
+
+  build:
+    name: plugin (${{ matrix.os }})
+    needs: detect
+    if: needs.detect.outputs.release == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch SourceMod compiler (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p .ci/sm dist
+          sm_archive=$(curl -fsSL https://sm.alliedmods.net/smdrop/1.12/sourcemod-latest-linux)
+          curl -fsSL "https://sm.alliedmods.net/smdrop/1.12/${sm_archive}" -o .ci/sm.tar.gz
+          tar xzf .ci/sm.tar.gz -C .ci/sm
+          .ci/sm/addons/sourcemod/scripting/spcomp64 \
+            -i .ci/sm/addons/sourcemod/scripting/include \
+            -o dist/bucket_sync.smx plugins/bucket_sync.sp
+
+      - name: Fetch SourceMod compiler (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path .ci/sm,dist | Out-Null
+          $smArchive = (Invoke-WebRequest -UseBasicParsing `
+            -Uri https://sm.alliedmods.net/smdrop/1.12/sourcemod-latest-windows).Content.Trim()
+          Invoke-WebRequest -UseBasicParsing `
+            -Uri "https://sm.alliedmods.net/smdrop/1.12/$smArchive" -OutFile .ci/sm.zip
+          Expand-Archive .ci/sm.zip -DestinationPath .ci/sm -Force
+          & .ci/sm/addons/sourcemod/scripting/spcomp64.exe `
+            -i .ci/sm/addons/sourcemod/scripting/include `
+            -o dist/bucket_sync.smx plugins/bucket_sync.sp
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: version-${{ runner.os }}
+          path: dist/bucket_sync.smx
+
+  publish:
+    name: create release
+    needs: [detect, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: version-Linux
+          path: artifacts/linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: version-Windows
+          path: artifacts/windows
+
+      - name: Assemble packages
+        run: |
+          mkdir -p linux/addons/sourcemod/plugins linux/addons/sourcemod/configs
+          cp artifacts/linux/bucket_sync.smx linux/addons/sourcemod/plugins/
+          cp configs/bucket_sync.toml linux/addons/sourcemod/configs/
+          cp configs/sync_map.toml linux/addons/sync_map.toml
+          cp README.md docs/PLATFORM.md linux/
+          tar czf bucket-sync-linux-plugin.tar.gz -C linux .
+
+          mkdir -p windows/addons/sourcemod/plugins windows/addons/sourcemod/configs
+          cp artifacts/windows/bucket_sync.smx windows/addons/sourcemod/plugins/
+          cp configs/bucket_sync.toml windows/addons/sourcemod/configs/
+          cp configs/sync_map.toml windows/addons/sync_map.toml
+          cp README.md docs/PLATFORM.md windows/
+          (cd windows && python3 -m zipfile -c ../bucket-sync-windows-plugin.zip .)
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.detect.outputs.version }}
+          name: v${{ needs.detect.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          files: |
+            bucket-sync-linux-plugin.tar.gz
+            bucket-sync-windows-plugin.zip
+          body: |
+            Plugin release for `${{ needs.detect.outputs.version }}`.
+            The Linux extension is built by the release pipeline with the LLVM
+            toolchain; see `docs/PLATFORM.md`.

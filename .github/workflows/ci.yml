@@ -2,10 +2,16 @@ name: CI
 
 on:
   push:
-    branches: [master, main]
   pull_request:
 
 jobs:
+  workflows:
+    name: lint workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: raven-actions/actionlint@v2
+
   host-linux:
     name: host tests (Linux)
     runs-on: ubuntu-latest
@@ -19,6 +25,7 @@ jobs:
         run: |
           cmake -S . -B build -G Ninja \
             -DTEMPLATE_BUILD_EXTENSION=OFF \
+            -DTEMPLATE_CXX_STANDARD=20 \
             -DCMAKE_CXX_COMPILER=clang++
       - name: Build
         run: cmake --build build -j2
@@ -40,8 +47,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p .ci/sm
-          curl -fsSL https://sm.alliedmods.net/smdrop/1.12/sourcemod-latest-linux \
-            -o .ci/sm.tar.gz
+          sm_archive=$(curl -fsSL https://sm.alliedmods.net/smdrop/1.12/sourcemod-latest-linux)
+          curl -fsSL "https://sm.alliedmods.net/smdrop/1.12/${sm_archive}" -o .ci/sm.tar.gz
           tar xzf .ci/sm.tar.gz -C .ci/sm --strip-components=0
           test -x .ci/sm/addons/sourcemod/scripting/spcomp64
 
@@ -59,8 +66,10 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path .ci/sm | Out-Null
+          $smArchive = (Invoke-WebRequest -UseBasicParsing `
+            -Uri https://sm.alliedmods.net/smdrop/1.12/sourcemod-latest-windows).Content.Trim()
           Invoke-WebRequest -UseBasicParsing `
-            -Uri https://sm.alliedmods.net/smdrop/1.12/sourcemod-latest-windows `
+            -Uri "https://sm.alliedmods.net/smdrop/1.12/$smArchive" `
             -OutFile .ci/sm.zip
           Expand-Archive .ci/sm.zip -DestinationPath .ci/sm -Force
           Test-Path .ci/sm/addons/sourcemod/scripting/spcomp64.exe
@@ -123,7 +132,7 @@ jobs:
           cp configs/bucket_sync.toml package/addons/sourcemod/configs/
           cp configs/sync_map.toml package/addons/sync_map.toml
           cp README.md docs/PLATFORM.md package/
-          (cd package && zip -r ../bucket-sync-windows-plugin.zip .)
+          (cd package && python3 -m zipfile -c ../bucket-sync-windows-plugin.zip .)
       - uses: actions/upload-artifact@v4
         with:
           name: bucket-sync-windows-plugin
