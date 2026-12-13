@@ -1,4 +1,23 @@
 cmake_minimum_required(VERSION 3.16)
+
+# L4D2 default profile: clang++-strict + C++20. An explicit
+# -DCMAKE_TOOLCHAIN_FILE still wins; if the wrapper is absent, fall back to the
+# host compiler with a visible status line instead of failing configure.
+if(NOT CMAKE_TOOLCHAIN_FILE AND NOT CMAKE_CXX_COMPILER)
+    find_program(BUCKET_DEFAULT_STRICT_CXX NAMES clang++-strict)
+    if(BUCKET_DEFAULT_STRICT_CXX)
+        set(CMAKE_TOOLCHAIN_FILE
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/toolchains/clang-strict.cmake"
+            CACHE FILEPATH "Default L4D2 strict toolchain" FORCE)
+    else()
+        message(WARNING
+            "clang++-strict not found: falling back to the host compiler. "
+            "The L4D2 strict profile (lifetime annotations, ABI/GLIBC checks, "
+            "-Werror set) is NOT active. Install scripts/clang-strict.sh as "
+            "clang++-strict in PATH, or pass -DCMAKE_TOOLCHAIN_FILE explicitly.")
+    endif()
+endif()
+
 project(sourcemod_cpp_ext_template LANGUAGES CXX)
 
 # The extension uses AsyncLog for worker-thread diagnostics.
@@ -34,6 +53,11 @@ set(TEMPLATE_SM_API_MAX "0" CACHE STRING
 set(SM_SDK_DIR "" CACHE PATH "SourceMod source tree (contains public/ and sourcepawn/)")
 set(HL2SDK_DIR "" CACHE PATH "hl2sdk-l4d2 source tree")
 set(MMSOURCE_DIR "" CACHE PATH "metamod-source source tree")
+
+# Static 32-bit archive stack built by containers/build/Containerfile.
+set(BUCKET_ARCHIVE_ROOT "/opt/archive-deps" CACHE PATH
+    "Prefix with static libarchive/zstd/zlib (built by containers/build/Containerfile)")
+option(BUCKET_ENABLE_ARCHIVE "Link the static archive stack into the extension" ON)
 
 # --------------------------------------------------------------- arch/ABI
 set(TEMPLATE_TARGET_FLAGS "")
@@ -72,6 +96,11 @@ endif()
 
 if(NOT "${TEMPLATE_SANITIZE}" STREQUAL "")
     message(STATUS "Host sanitizers enabled: ${TEMPLATE_SANITIZE}")
+    if(TEMPLATE_STATIC_LIBSTDCXX)
+        message(STATUS "Sanitizers require shared libstdc++; forcing TEMPLATE_STATIC_LIBSTDCXX=OFF")
+        set(TEMPLATE_STATIC_LIBSTDCXX OFF CACHE BOOL
+            "Link libstdc++ statically (recommended for game extensions)" FORCE)
+    endif()
     add_compile_options(-fsanitize=${TEMPLATE_SANITIZE} -fno-omit-frame-pointer)
     add_link_options(-fsanitize=${TEMPLATE_SANITIZE})
 endif()
@@ -85,14 +114,14 @@ endfunction()
 # ---------------------------------------------------------------- host code
 add_library(template_base STATIC
     src/dispatch.cpp
-    src/base/distance_scalar.cpp
+    src/base/isa/distance_scalar.cpp
     src/isa/avx2/distance_avx2.cpp)
 target_include_directories(template_base PUBLIC include)
 template_warnings(template_base)
 
 # Reusable asynchronous file logger. It is a separate target so an extension
 # that does not log does not pull in std::thread/spdlog/ABI requirements.
-add_library(bucket_sync_async STATIC src/base/async.cpp)
+add_library(bucket_sync_async STATIC src/base/async/async.cpp)
 target_include_directories(bucket_sync_async PUBLIC include)
 target_include_directories(bucket_sync_async SYSTEM PUBLIC
     third_party/readerwriterqueue
@@ -103,13 +132,25 @@ target_link_libraries(bucket_sync_async PUBLIC Threads::Threads)
 template_warnings(bucket_sync_async)
 
 add_library(bucket_sync_core STATIC
-    src/base/config.cpp
-    src/base/backend.cpp
-    src/base/sha256.cpp
-    src/base/vpk.cpp
-    src/base/state_store.cpp
-    src/base/url_codec.cpp
-    src/base/downloader.cpp
+    src/base/config/config.cpp
+    src/base/storage/backend.cpp
+    src/base/crypto/sha256.cpp
+    src/base/vpk/vpk.cpp
+    src/base/state/state_store.cpp
+    src/base/download/target_policy.cpp
+    src/base/codec/url_codec.cpp
+    src/base/util/memory.cpp
+    src/base/util/fsync.cpp
+    src/base/download/downloader.cpp
+    src/base/download/archive_sink.cpp
+    src/base/download/archive_downloader.cpp
+    src/base/download/file_sink.cpp
+    src/base/download/file_downloader.cpp
+    src/base/download/job_builder.cpp
+    src/base/download/publisher.cpp
+    src/base/download/resume_store.cpp
+    src/base/download/retry.cpp
+    src/base/download/sequential.cpp
     third_party/ada/ada.cpp
     third_party/sha-ni/sha256_x86.cpp)
 target_include_directories(bucket_sync_core SYSTEM PRIVATE
@@ -119,6 +160,34 @@ set_source_files_properties(third_party/ada/ada.cpp
     PROPERTIES COMPILE_OPTIONS "-Wno-error")
 target_compile_definitions(bucket_sync_core PUBLIC _FILE_OFFSET_BITS=64)
 target_include_directories(bucket_sync_core PUBLIC include)
+set_source_files_properties(
+    src/base/config/config.cpp
+    src/base/state/state_store.cpp
+    src/base/archive/archive.cpp
+    src/base/http/http.cpp
+    src/base/download/archive_downloader.cpp
+    src/base/download/archive_sink.cpp
+    src/base/download/downloader.cpp
+    src/base/download/file_downloader.cpp
+    src/base/download/file_sink.cpp
+    src/base/download/job_builder.cpp
+    src/base/download/publisher.cpp
+    src/base/download/resume_store.cpp
+    src/base/download/retry.cpp
+    src/base/download/sequential.cpp
+    src/base/download/target_policy.cpp
+    src/base/vpk/vpk.cpp
+    src/base/crypto/sha256.cpp
+    src/base/isa/distance_scalar.cpp
+    src/isa/avx2/distance_avx2.cpp
+    PROPERTIES COMPILE_OPTIONS "-Wunsafe-buffer-usage")
+
+# Tests are project code too: keep their span/buffer hygiene enforced. Vendored
+# gtest/headers stay system includes.
+file(GLOB BUCKET_TEST_SOURCES CONFIGURE_DEPENDS
+     "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp")
+set_source_files_properties(${BUCKET_TEST_SOURCES}
+    PROPERTIES COMPILE_OPTIONS "-Wunsafe-buffer-usage")
 target_include_directories(bucket_sync_core SYSTEM PRIVATE
     third_party/tomlplusplus/include
     third_party/nlohmann_json/include
@@ -130,7 +199,7 @@ target_compile_features(bucket_sync_core PRIVATE cxx_std_20)
 target_compile_definitions(bucket_sync_core PRIVATE TOML_EXCEPTIONS=0)
 template_warnings(bucket_sync_core)
 
-add_library(template_async_log STATIC src/base/async_log.cpp)
+add_library(template_async_log STATIC src/base/async/async_log.cpp)
 target_include_directories(template_async_log
     PUBLIC include
     SYSTEM PRIVATE third_party/spdlog/include)
@@ -141,8 +210,155 @@ if(TEMPLATE_DISABLE_AVX2)
     target_compile_definitions(template_base PRIVATE TEMPLATE_DISABLE_AVX2=1)
 endif()
 
+# ------------------------------------------------------- archive stack
+set(BUCKET_ARCHIVE_TARGET "")
+if(BUCKET_ENABLE_ARCHIVE AND NOT TEMPLATE_ARCH STREQUAL "32")
+    if(TEMPLATE_BUILD_EXTENSION)
+        message(FATAL_ERROR
+            "The vendored archive stack is 32-bit; build the extension with "
+            "-DTEMPLATE_ARCH=32")
+    endif()
+    message(STATUS "archive stack is 32-bit; skipped for TEMPLATE_ARCH=${TEMPLATE_ARCH}")
+elseif(BUCKET_ENABLE_ARCHIVE)
+    find_path(BUCKET_ARCHIVE_INCLUDE_DIR archive.h
+        HINTS "${BUCKET_ARCHIVE_ROOT}/include" NO_DEFAULT_PATH)
+    find_library(BUCKET_LIBARCHIVE_LIBRARY NAMES archive
+        HINTS "${BUCKET_ARCHIVE_ROOT}/lib" NO_DEFAULT_PATH)
+    find_library(BUCKET_LIBZSTD_LIBRARY NAMES zstd
+        HINTS "${BUCKET_ARCHIVE_ROOT}/lib" NO_DEFAULT_PATH)
+    find_library(BUCKET_LIBZ_LIBRARY NAMES z
+        HINTS "${BUCKET_ARCHIVE_ROOT}/lib" NO_DEFAULT_PATH)
+
+    if(BUCKET_ARCHIVE_INCLUDE_DIR AND BUCKET_LIBARCHIVE_LIBRARY AND
+       BUCKET_LIBZSTD_LIBRARY AND BUCKET_LIBZ_LIBRARY)
+        add_library(bucket_archive INTERFACE)
+        target_include_directories(bucket_archive SYSTEM INTERFACE
+            "${BUCKET_ARCHIVE_INCLUDE_DIR}")
+        target_link_libraries(bucket_archive INTERFACE
+            "${BUCKET_LIBARCHIVE_LIBRARY}"
+            "${BUCKET_LIBZSTD_LIBRARY}"
+            "${BUCKET_LIBZ_LIBRARY}"
+            Threads::Threads dl m)
+        set(BUCKET_ARCHIVE_TARGET bucket_archive)
+        message(STATUS "archive stack: ${BUCKET_ARCHIVE_ROOT} "
+                       "(libarchive/zstd/zlib static)")
+    elseif(TEMPLATE_BUILD_EXTENSION)
+        message(FATAL_ERROR
+            "Static archive stack not found under ${BUCKET_ARCHIVE_ROOT}.\n"
+            "Build it with containers/build/Containerfile (image "
+            "bucket-build:local) or set BUCKET_ARCHIVE_ROOT.\n"
+            "Set -DBUCKET_ENABLE_ARCHIVE=OFF only to build without archive support.")
+    else()
+        message(STATUS "archive stack not found under ${BUCKET_ARCHIVE_ROOT}; "
+                       "archive reader target disabled")
+    endif()
+endif()
+
+if(BUCKET_ARCHIVE_TARGET)
+    if(TEMPLATE_BUILD_EXTENSION AND NOT TEMPLATE_ARCH STREQUAL "32")
+        message(FATAL_ERROR
+            "The vendored archive stack is 32-bit; build the extension with "
+            "-DTEMPLATE_ARCH=32")
+    endif()
+    add_library(bucket_sync_archive STATIC src/base/archive/archive.cpp)
+    target_include_directories(bucket_sync_archive PUBLIC
+        include third_party/tl_expected/include)
+    target_link_libraries(bucket_sync_archive PUBLIC ${BUCKET_ARCHIVE_TARGET})
+    target_compile_definitions(bucket_sync_archive PUBLIC _FILE_OFFSET_BITS=64)
+    target_compile_features(bucket_sync_archive PRIVATE cxx_std_20)
+    template_warnings(bucket_sync_archive)
+
+    # The downloader owns the extraction dispatch; when the archive stack is
+    # present it links the reader and compiles the archive path.
+    target_link_libraries(bucket_sync_core PUBLIC bucket_sync_archive)
+    target_compile_definitions(bucket_sync_core PUBLIC BUCKET_ARCHIVE_ENABLED=1)
+endif()
+
+# ------------------------------------------------------------ HTTP/remote
+# Static 32-bit libcurl/OpenSSL built by containers/build/Containerfile. The
+# HTTP target itself always exists; the curl implementation is compiled in only
+# when the static stack is present, so host tests without it still link.
+set(BUCKET_HTTP_ROOT "/opt/http-deps" CACHE PATH
+    "Prefix with static libcurl/OpenSSL (built by containers/build/Containerfile)")
+option(BUCKET_ENABLE_HTTP "Link the static libcurl stack into the extension" ON)
+
+set(BUCKET_HTTP_TARGET "")
+if(BUCKET_ENABLE_HTTP AND TEMPLATE_ARCH STREQUAL "32")
+    find_path(BUCKET_CURL_INCLUDE_DIR curl/curl.h
+        HINTS "${BUCKET_HTTP_ROOT}/include" NO_DEFAULT_PATH)
+    find_library(BUCKET_CURL_LIBRARY NAMES curl
+        HINTS "${BUCKET_HTTP_ROOT}/lib" NO_DEFAULT_PATH)
+    find_library(BUCKET_OPENSSL_SSL_LIBRARY NAMES ssl
+        HINTS "${BUCKET_HTTP_ROOT}/lib" NO_DEFAULT_PATH)
+    find_library(BUCKET_OPENSSL_CRYPTO_LIBRARY NAMES crypto
+        HINTS "${BUCKET_HTTP_ROOT}/lib" NO_DEFAULT_PATH)
+    if(BUCKET_CURL_INCLUDE_DIR AND BUCKET_CURL_LIBRARY AND
+       BUCKET_OPENSSL_SSL_LIBRARY AND BUCKET_OPENSSL_CRYPTO_LIBRARY)
+        if(BUCKET_LIBZ_LIBRARY)
+            set(BUCKET_CURL_ZLIB "${BUCKET_LIBZ_LIBRARY}")
+        else()
+            find_library(BUCKET_CURL_ZLIB NAMES z)
+        endif()
+        add_library(bucket_http INTERFACE)
+        target_include_directories(bucket_http SYSTEM INTERFACE
+            "${BUCKET_CURL_INCLUDE_DIR}")
+        target_link_libraries(bucket_http INTERFACE
+            "${BUCKET_CURL_LIBRARY}"
+            "${BUCKET_OPENSSL_SSL_LIBRARY}"
+            "${BUCKET_OPENSSL_CRYPTO_LIBRARY}"
+            "${BUCKET_CURL_ZLIB}"
+            Threads::Threads dl m)
+        set(BUCKET_HTTP_TARGET bucket_http)
+        message(STATUS "http stack: ${BUCKET_HTTP_ROOT} (libcurl/OpenSSL static)")
+    elseif(TEMPLATE_BUILD_EXTENSION)
+        message(FATAL_ERROR
+            "Static libcurl/OpenSSL not found under ${BUCKET_HTTP_ROOT}.\n"
+            "Build it with containers/build/Containerfile (image "
+            "bucket-build:local) or set BUCKET_HTTP_ROOT.\n"
+            "Set -DBUCKET_ENABLE_HTTP=OFF only to build without remote sources.")
+    else()
+        message(STATUS "http stack not found under ${BUCKET_HTTP_ROOT}; "
+                       "remote URL support disabled")
+    endif()
+endif()
+
+add_library(bucket_sync_http STATIC src/base/http/http.cpp)
+target_include_directories(bucket_sync_http PUBLIC include)
+target_include_directories(bucket_sync_http SYSTEM PUBLIC
+    third_party/tl_expected/include)
+target_link_libraries(bucket_sync_http PUBLIC Threads::Threads dl)
+target_compile_features(bucket_sync_http PRIVATE cxx_std_20)
+template_warnings(bucket_sync_http)
+if(BUCKET_HTTP_TARGET)
+    target_sources(bucket_sync_http PRIVATE src/base/http/http_curl.cpp)
+    target_link_libraries(bucket_sync_http PUBLIC ${BUCKET_HTTP_TARGET})
+    target_compile_definitions(bucket_sync_http PRIVATE BUCKET_HTTP_ENABLED=1)
+endif()
+
+add_library(bucket_sync_remote STATIC src/base/remote/remote.cpp
+    src/remote/http_gateway.cpp
+    src/remote/steam_details.cpp
+    src/remote/steam_graph.cpp)
+target_include_directories(bucket_sync_remote PUBLIC include)
+target_include_directories(bucket_sync_remote SYSTEM PRIVATE
+    third_party/nlohmann_json/include
+    third_party/tl_expected/include)
+target_link_libraries(bucket_sync_remote PUBLIC bucket_sync_http)
+target_compile_features(bucket_sync_remote PRIVATE cxx_std_20)
+template_warnings(bucket_sync_remote)
+
 if(TEMPLATE_BUILD_TESTS)
     enable_testing()
+    set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
+    set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    add_subdirectory(third_party/googletest EXCLUDE_FROM_ALL)
+    foreach(gtest_target gtest gtest_main)
+        if(TARGET ${gtest_target})
+            target_compile_options(${gtest_target} PRIVATE -Wno-error)
+        endif()
+    endforeach()
+
     add_executable(template_tests tests/test_distance.cpp)
     target_link_libraries(template_tests PRIVATE template_base)
     template_warnings(template_tests)
@@ -207,6 +423,40 @@ if(TEMPLATE_BUILD_TESTS)
     template_warnings(bucket_sync_config_tests)
     add_test(NAME bucket_sync_config COMMAND bucket_sync_config_tests)
 
+    add_executable(bucket_sync_remote_tests tests/test_remote.cpp)
+    target_link_libraries(bucket_sync_remote_tests PRIVATE bucket_sync_remote)
+    template_warnings(bucket_sync_remote_tests)
+    add_test(NAME bucket_sync_remote COMMAND bucket_sync_remote_tests)
+
+    if(BUCKET_ARCHIVE_TARGET AND TEMPLATE_ARCH STREQUAL "32")
+        add_executable(bucket_sync_archive_tests tests/test_archive.cpp)
+        target_link_libraries(bucket_sync_archive_tests PRIVATE
+            bucket_sync_archive bucket_sync_core)
+        target_compile_definitions(bucket_sync_archive_tests PRIVATE
+            BUCKET_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+        template_warnings(bucket_sync_archive_tests)
+        add_test(NAME bucket_sync_archive COMMAND bucket_sync_archive_tests)
+    endif()
+
+    add_executable(bucket_sync_fault_injection_tests
+        tests/test_fault_injection.cpp)
+    target_link_libraries(bucket_sync_fault_injection_tests PRIVATE
+        bucket_sync_core bucket_sync_remote)
+    template_warnings(bucket_sync_fault_injection_tests)
+    add_test(NAME bucket_sync_fault_injection
+             COMMAND bucket_sync_fault_injection_tests)
+    set_tests_properties(bucket_sync_fault_injection PROPERTIES TIMEOUT 180)
+
+    add_executable(bucket_sync_fs_safety_gtest
+        tests/test_fs_safety_gtest.cpp)
+    target_link_libraries(bucket_sync_fs_safety_gtest PRIVATE
+        bucket_sync_core GTest::gtest_main)
+    target_include_directories(bucket_sync_fs_safety_gtest SYSTEM PRIVATE
+        third_party/googletest/googletest/include)
+    template_warnings(bucket_sync_fs_safety_gtest)
+    add_test(NAME bucket_sync_fs_safety
+             COMMAND bucket_sync_fs_safety_gtest)
+
     add_executable(third_party_tests tests/test_third_party.cpp)
     target_include_directories(third_party_tests SYSTEM PRIVATE
         third_party/readerwriterqueue
@@ -234,6 +484,8 @@ if(TEMPLATE_BUILD_BENCH)
     add_executable(template_bench bench/bench_distance.cpp)
     target_include_directories(template_bench PRIVATE third_party/nanobench)
     target_link_libraries(template_bench PRIVATE template_base)
+    # nanobench is vendored third-party code; keep project warnings strict.
+    target_compile_options(template_bench PRIVATE -Wno-error)
 endif()
 
 
@@ -305,15 +557,25 @@ if(TEMPLATE_BUILD_EXTENSION)
         endif()
 
         add_library(template_ext SHARED
-            src/extension.cpp
+            src/extension/extension.cpp
+            src/extension/diagnostics.cpp
+            src/extension/config_store.cpp
+            src/extension/maintenance.cpp
+            src/extension/run_controller.cpp
+            src/extension/status_view.cpp
             "${SM_SDK_DIR}/public/smsdk_ext.cpp")
         # SDK glue is third-party code: keep the project's -Werror for our
         # sources but not for smsdk_ext.cpp.
         set_source_files_properties("${SM_SDK_DIR}/public/smsdk_ext.cpp"
             PROPERTIES COMPILE_OPTIONS "-Wno-error")
-        target_link_libraries(template_ext PRIVATE bucket_sync_async bucket_sync_core)
+        target_link_libraries(template_ext PRIVATE bucket_sync_async bucket_sync_core
+            bucket_sync_remote)
+        if(BUCKET_ARCHIVE_TARGET)
+            target_link_libraries(template_ext PRIVATE bucket_sync_archive)
+            target_compile_definitions(template_ext PRIVATE BUCKET_ARCHIVE_ENABLED=1)
+        endif()
         if(TEMPLATE_EXT_ASYNC_LOG)
-            target_sources(template_ext PRIVATE src/base/async_log.cpp)
+            target_sources(template_ext PRIVATE src/base/async/async_log.cpp)
         endif()
         target_include_directories(template_ext PRIVATE include src)
         # SDK / third-party headers are not ours to fix: keep them out of the
@@ -384,3 +646,40 @@ if(TEMPLATE_BUILD_EXTENSION)
 endif()
 
 
+
+# ---------------------------------------------------------------------------
+# Formal regression gate (verify/run_formal.py, see verify/TRACEABILITY.md).
+#
+# The gate executes the TLA+ (PlusCal) models on the remote TLC account, builds
+# the Lean project on the remote Lean account, runs the Sage model through the
+# mathlab mathctl wrapper, and runs the local Z3 contracts. It needs ssh access
+# to those hosts, so it is opt-in:
+#
+#   cmake --build build --target formal        # run the whole gate
+#   ctest -R formal                            # only with -DBUCKET_FORMAL_REMOTE=ON
+#
+# A default `ctest` never depends on remote hosts or the network.
+option(BUCKET_FORMAL_REMOTE
+    "Register the remote formal gate (TLA+/Lean/Sage) as a CTest test" OFF)
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_custom_target(formal
+        COMMAND ${Python3_Interpreter}
+            ${CMAKE_CURRENT_SOURCE_DIR}/verify/run_formal.py --all
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        COMMENT "Running the formal regression gate (z3 + TLA+ + Lean + Sage)"
+        USES_TERMINAL)
+    if(BUCKET_FORMAL_REMOTE)
+        enable_testing()
+        add_test(NAME formal_remote
+            COMMAND ${Python3_Interpreter}
+                ${CMAKE_CURRENT_SOURCE_DIR}/verify/run_formal.py --all)
+        set_tests_properties(formal_remote PROPERTIES
+            LABELS "formal"
+            TIMEOUT 5400
+            RUN_SERIAL TRUE)
+        message(STATUS "Formal remote gate registered as ctest 'formal_remote'")
+    endif()
+else()
+    message(STATUS "python3 not found - formal gate target skipped")
+endif()

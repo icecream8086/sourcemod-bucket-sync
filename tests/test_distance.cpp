@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <iostream>
 #include <random>
 #include <vector>
 
@@ -13,7 +14,7 @@ void Check(bool condition, const char *what)
 {
     if (!condition)
     {
-        std::printf("FAIL: %s\n", what);
+        std::cerr << "FAIL: " << what << '\n';
         ++g_Failures;
     }
 }
@@ -23,22 +24,38 @@ void TestContract()
     const float zero[1] = {0.0f};
     float out[1] = {};
 
-    Check(template_ext::ValidDistanceBatch(zero, zero, zero, zero, zero, zero, out, 0),
-          "count=0 is valid even with pointers");
-    Check(!template_ext::ValidDistanceBatch(nullptr, zero, zero, zero, zero, zero, out, 1),
-          "null pointer with count>0 is invalid");
-    Check(template_ext::ValidDistanceBatch(zero, zero, zero, zero, zero, zero, out, 1),
-          "valid pointers accepted");
+    const auto zero_span = std::span<const float>(zero);
+    const auto out_span = std::span<float>(out);
+    Check(template_ext::ValidDistanceBatch(zero_span, zero_span, zero_span,
+                                           zero_span, zero_span, zero_span,
+                                           out_span, 0),
+          "count=0 is valid");
+    Check(!template_ext::ValidDistanceBatch(
+              std::span<const float>{}, zero_span, zero_span, zero_span,
+              zero_span, zero_span, out_span, 1),
+          "empty span with count>0 is invalid");
+    Check(template_ext::ValidDistanceBatch(zero_span, zero_span, zero_span,
+                                           zero_span, zero_span, zero_span,
+                                           out_span, 1),
+          "valid spans accepted");
     Check(template_ext::MaxDistanceBatch() * 3 <= static_cast<std::size_t>(-1),
           "MaxDistanceBatch does not overflow when multiplied by 3");
 
     const float ax[] = {0}, ay[] = {0}, az[] = {0};
     const float bx[] = {3}, by[] = {4}, bz[] = {0};
-    Check(template_ext::DistanceBatchScalar(ax, ay, az, bx, by, bz, out, 1),
+    Check(template_ext::DistanceBatchScalar(
+              std::span<const float>(ax), std::span<const float>(ay),
+              std::span<const float>(az), std::span<const float>(bx),
+              std::span<const float>(by), std::span<const float>(bz),
+              std::span<float>(out), 1),
           "scalar returns true on valid input");
     Check(std::fabs(out[0] - 5.0f) < 1e-5f, "3-4-0 distance = 5");
-    Check(!template_ext::DistanceBatchScalar(nullptr, ay, az, bx, by, bz, out, 1),
-          "scalar returns false on null");
+    Check(!template_ext::DistanceBatchScalar(
+              std::span<const float>{}, std::span<const float>(ay),
+              std::span<const float>(az), std::span<const float>(bx),
+              std::span<const float>(by), std::span<const float>(bz),
+              std::span<float>(out), 1),
+          "scalar returns false on empty span");
 }
 
 void TestBatchEquivalence()
@@ -63,13 +80,17 @@ void TestBatchEquivalence()
         }
 
         std::vector<float> scalar(count), avx2(count);
-        Check(template_ext::DistanceBatchScalar(ax.data(), ay.data(), az.data(),
-                                                bx.data(), by.data(), bz.data(),
-                                                scalar.data(), count),
+        Check(template_ext::DistanceBatchScalar(
+                  std::span<const float>(ax), std::span<const float>(ay),
+                  std::span<const float>(az), std::span<const float>(bx),
+                  std::span<const float>(by), std::span<const float>(bz),
+                  std::span<float>(scalar), count),
               "scalar returns true");
-        Check(template_ext::DistanceBatchAVX2(ax.data(), ay.data(), az.data(),
-                                              bx.data(), by.data(), bz.data(),
-                                              avx2.data(), count),
+        Check(template_ext::DistanceBatchAVX2(
+                  std::span<const float>(ax), std::span<const float>(ay),
+                  std::span<const float>(az), std::span<const float>(bx),
+                  std::span<const float>(by), std::span<const float>(bz),
+                  std::span<float>(avx2), count),
               "avx2 returns true");
         for (std::size_t i = 0; i < count; ++i)
         {
@@ -100,6 +121,10 @@ void TestDispatch()
           "force scalar wins");
 
     const template_ext::CpuFeatures real = template_ext::DetectCpuFeatures();
+    const auto selected = template_ext::DefaultDistanceBatchFn();
+    Check(selected != nullptr, "cached default never null");
+    Check(selected == template_ext::DefaultDistanceBatchFn(),
+          "cached default is stable");
     std::printf("detected: sse4.2=%d avx2=%d osxsave=%d\n",
                 real.sse42, real.avx2, real.osxsave);
 }

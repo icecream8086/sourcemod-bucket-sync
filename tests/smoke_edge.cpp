@@ -1,5 +1,6 @@
 #include <cmath>
 #include <cstdio>
+#include <iostream>
 #include <limits>
 #include <vector>
 
@@ -13,7 +14,7 @@ void Check(bool condition, const char *what)
 {
     if (!condition)
     {
-        std::printf("FAIL: %s\n", what);
+        std::cerr << "FAIL: " << what << '\n';
         ++g_Failures;
     }
 }
@@ -24,9 +25,13 @@ void RunCase(Fn fn, std::size_t count, std::size_t offset, const char *label)
     std::vector<float> ax(count + offset, 1.0f), ay(count + offset, 2.0f), az(count + offset, 3.0f);
     std::vector<float> bx(count + offset, 2.0f), by(count + offset, 3.0f), bz(count + offset, 4.0f);
     std::vector<float> out(count + 1, -1.0f);
-    const bool ok = fn(ax.data() + offset, ay.data() + offset, az.data() + offset,
-                       bx.data() + offset, by.data() + offset, bz.data() + offset,
-                       out.data(), count);
+    const bool ok = fn(std::span<const float>(ax).subspan(offset),
+                       std::span<const float>(ay).subspan(offset),
+                       std::span<const float>(az).subspan(offset),
+                       std::span<const float>(bx).subspan(offset),
+                       std::span<const float>(by).subspan(offset),
+                       std::span<const float>(bz).subspan(offset),
+                       std::span<float>(out), count);
     Check(ok, label);
     for (std::size_t i = 0; i < count; ++i)
         Check(std::isfinite(out[i]), "finite output");
@@ -66,11 +71,19 @@ void TestNonFiniteInputs()
     const float ax[1] = {inf}, ay[1] = {0}, az[1] = {0};
     const float bx[1] = {0}, by[1] = {0}, bz[1] = {0};
     float out[1] = {};
-    template_ext::DistanceBatchScalar(ax, ay, az, bx, by, bz, out, 1);
+    template_ext::DistanceBatchScalar(
+        std::span<const float>(ax), std::span<const float>(ay),
+        std::span<const float>(az), std::span<const float>(bx),
+        std::span<const float>(by), std::span<const float>(bz),
+        std::span<float>(out), 1);
     Check(std::isinf(out[0]), "inf input propagates without crash");
 
     const float nx[1] = {nan};
-    template_ext::DistanceBatchScalar(nx, ay, az, bx, by, bz, out, 1);
+    template_ext::DistanceBatchScalar(
+        std::span<const float>(nx), std::span<const float>(ay),
+        std::span<const float>(az), std::span<const float>(bx),
+        std::span<const float>(by), std::span<const float>(bz),
+        std::span<float>(out), 1);
     Check(std::isnan(out[0]), "nan input propagates without crash");
 }
 }

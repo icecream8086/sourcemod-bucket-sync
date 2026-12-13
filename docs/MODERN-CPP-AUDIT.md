@@ -32,7 +32,7 @@
 - 连续 `sync` 竞态 → 单状态机；
 - 下载 fd 泄漏路径、短写未处理；
 - 32 位固定缓冲池无上限；
-- sync map 重复 key/dest 未拒绝；
+- sync map 重复 key 未拒绝；重复 dest 曾一律拒绝（现在仅文件目标拒绝，归档可共享目录）；
 - worker 直接调用 SourceMod 日志 API → 改为 AsyncLog 文件诊断。
 
 ## 3. 仍待处理（按优先级）
@@ -41,7 +41,8 @@
 |---|---|---|
 | P0 | `FileStatus` 在游戏线程做 `exists/file_size` | 改成异步快照或缓存；命令只读内存 |
 | P0 | `SDK_OnUnload` join 可能等 60–120s 网络超时 | 取消 token + 缩短卸载等待；必要时 detach 并泄漏到进程结束 |
-| P1 | 旧接口仍是 `bool + string&` | 新代码用 `Result<T>`；逐步迁移 config/backend/downloader |
+| P1 | 旧接口仍是 `bool + string&` | 已迁移 `ChunkedDownloader::Run` 与 `ArchiveExtractor::Finish` 到 `Result<void>`；config/backend/state_store 继续渐进 |
+| P1 | `SyncEntry` 只有 object key | 已改为 `Source = variant<ObjectKey, RemoteUrl>` + `Destination`；见 [REFACTOR-SOURCE-MODEL.md](REFACTOR-SOURCE-MODEL.md) |
 | P1 | 诊断日志只写文件，不进 SourceMod 日志 | 增加 game-thread drain native + 插件 timer |
 | P2 | `WorkerPool` 公共头暴露 moodycamel | pimpl 隐藏实现 |
 | P2 | 多处 `std::to_string` 拼接 | 统一 `fmt::format` |
