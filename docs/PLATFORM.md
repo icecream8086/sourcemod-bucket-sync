@@ -11,8 +11,8 @@
 
 The extension currently depends on POSIX-specific code:
 
-- `open/pread/pwrite/ftruncate/fsync` in `src/base/downloader.cpp`;
-- `dlopen/dlsym` for the OpenDAL C library in `src/base/backend.cpp`;
+- `open/pread/pwrite/ftruncate/fsync` in `src/base/download/downloader.cpp`;
+- `dlopen/dlsym` for the OpenDAL C library in `src/base/storage/backend.cpp`;
 - Linux `tier0_srv`/`vstdlib_srv` link names and `-m32`/`-fPIC` flags.
 
 A Windows `.dll` needs:
