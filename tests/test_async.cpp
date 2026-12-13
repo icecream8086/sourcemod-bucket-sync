@@ -32,10 +32,11 @@ int main()
         Check(pool.Capacity() == 2, "chunk count");
         auto first = pool.TryAcquire();
         auto second = pool.TryAcquire();
-        Check(first != nullptr && second != nullptr, "two buffers acquired");
-        Check(pool.TryAcquire() == nullptr, "pool exhausted returns nullptr");
-        pool.Release(std::move(first));
-        Check(pool.TryAcquire() != nullptr, "released buffer reusable");
+        Check(static_cast<bool>(first) && static_cast<bool>(second),
+              "two buffers acquired");
+        Check(!pool.TryAcquire(), "pool exhausted returns empty");
+        pool.Release(first);
+        Check(static_cast<bool>(pool.TryAcquire()), "released buffer reusable");
     }
 
     {

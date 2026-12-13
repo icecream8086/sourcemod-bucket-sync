@@ -1,0 +1,133 @@
+#include "bucket_sync/extension/maintenance.h"
+
+#include "bucket_sync/config.h"
+#include "bucket_sync/downloader.h"
+
+#include <algorithm>
+#include <filesystem>
+#include <utility>
+#include <vector>
+
+namespace bucket_sync
+{
+namespace
+{
+
+bool MatchesKey(const SyncEntry &entry, std::string_view filter)
+{
+    const std::string source = SourceName(entry.source);
+    if (source == filter)
+        return true;
+    if (const std::string *key = ObjectKeyOf(entry.source))
+    {
+        if (std::filesystem::path(*key).filename() == filter)
+            return true;
+    }
+    const std::filesystem::path &dest = entry.destination.path;
+    return dest.string() == filter || dest.filename() == filter;
+}
+
+bool MatchesDest(const SyncEntry &entry, std::string_view filter)
+{
+    const std::filesystem::path dest = entry.destination.path.lexically_normal();
+    return dest.string() == filter || dest.filename() == filter;
+}
+
+} // namespace
+
+MaintenanceService::MaintenanceService(ConfigStore &config,
+                                       RunController &runs,
+                                       Diagnostics &diagnostics)
+    : config_(config), runs_(runs), diagnostics_(diagnostics)
+{
+}
+
+int MaintenanceService::Clean(WorkerPool &pool, std::string filter)
+{
+    return runs_.BeginMaintenance(pool, [this, filter = std::move(filter)]() {
+        ConfigError error;
+        if (!config_.Load(error))
+        {
+            diagnostics_.Error("config error: " + error.Format());
+            return;
+        }
+        auto config = config_.Snapshot();
+        if (!config)
+            return;
+        if (!filter.empty())
+            std::erase_if(config->files,
+                          [&filter](const SyncEntry &entry) {
+                              return !MatchesKey(entry, filter);
+                          });
+        std::string clean_error;
+        const std::size_t removed = CleanupPartialFiles(*config, clean_error);
+        if (!clean_error.empty())
+            diagnostics_.Error("clean: " + clean_error);
+        else
+            diagnostics_.Info("clean removed " + std::to_string(removed) +
+                              " file(s)");
+    });
+}
+
+int MaintenanceService::Prune(WorkerPool &pool, std::string filter)
+{
+    return runs_.BeginMaintenance(pool, [this, filter = std::move(filter)]() {
+        ConfigError error;
+        if (!config_.Load(error))
+        {
+            diagnostics_.Error("config error: " + error.Format());
+            return;
+        }
+        auto config = config_.Snapshot();
+        if (!config)
+            return;
+        if (!filter.empty())
+            std::erase_if(config->files,
+                          [&filter](const SyncEntry &entry) {
+                              return !MatchesDest(entry, filter);
+                          });
+        std::string prune_error;
+        const std::size_t removed =
+            PruneDownloadedFiles(*config, prune_error);
+        if (!prune_error.empty())
+            diagnostics_.Error("prune: " + prune_error);
+        else
+            diagnostics_.Info("prune removed " + std::to_string(removed) +
+                              " file(s)");
+    });
+}
+
+int MaintenanceService::ResetConf(WorkerPool &pool)
+{
+    return runs_.BeginMaintenance(pool, [this]() {
+        std::filesystem::path map_path =
+            config_.GameRoot() / "left4dead2/addons/sync_map.toml";
+        auto cached = config_.Snapshot();
+        if (cached)
+        {
+            map_path = cached->options.map.is_absolute()
+                           ? cached->options.map
+                           : config_.GameRoot() / cached->options.map;
+        }
+
+        std::error_code ec;
+        std::filesystem::create_directories(
+            config_.ConfigPath().parent_path(), ec);
+        std::filesystem::create_directories(map_path.parent_path(), ec);
+
+        ConfigError error;
+        const bool config_ok =
+            WriteDefaultConfig(config_.ConfigPath(), error, true);
+        const bool map_ok = WriteDefaultSyncMap(map_path, error, true);
+        config_.Reset();
+
+        if (!config_ok || !map_ok)
+            diagnostics_.Error("resetconf: " + error.Format());
+        else
+            diagnostics_.Info("resetconf: wrote " +
+                              config_.ConfigPath().string() + " and " +
+                              map_path.string());
+    });
+}
+
+} // namespace bucket_sync
