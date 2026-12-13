@@ -66,11 +66,11 @@ Keep `libopendal_c.so` next to the extension.
 ## Commands
 
 ```text
-sync                         reread config; sync all when empty
-sync force                   ignore the player gate
+sync                         reread config; honour the idle delay line, then sync when empty
+sync force                   console only; run the whole queue to completion
 sync map <key|file[,..]>     sync selected entries
 sync cancel | stop           cancel and keep partials
-sync clean [key]             remove .part/.bitmap/.sha256
+sync clean [key]             remove .part/.bitmap/.sha256/.durable
 sync prune [dest]            remove target files by dest
 sync status [key]            overall + current-file progress bars
 sync watch status            poll status every 2s
@@ -80,7 +80,10 @@ sync resetconf yes do as i say  reset config templates (destructive)
 sync help                    full command contract
 ```
 
-Full reference: [docs/COMMANDS.md](docs/COMMANDS.md).
+Full reference: [docs/COMMANDS.md](docs/COMMANDS.md). The idle delay line and
+the forced run are specified in
+[docs/BUCKET-SYNC.feature](docs/BUCKET-SYNC.feature) and implemented by the
+plugin/extension.
 
 ## Documentation
 
@@ -92,10 +95,19 @@ Full reference: [docs/COMMANDS.md](docs/COMMANDS.md).
 | [docs/BUILDING.md](docs/BUILDING.md) | Host tests, extension, packages |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Runtime/data-flow design |
 | [docs/DOWNLOAD-INTEGRITY.md](docs/DOWNLOAD-INTEGRITY.md) | Resume and VPK integrity |
+| [docs/ARCHIVE-STACK.md](docs/ARCHIVE-STACK.md) | Frozen archive stack (libarchive/zstd/zlib) |
+| [docs/REMOTE-SOURCES.md](docs/REMOTE-SOURCES.md) | gamemaps + Steam Workshop resolution, HTTP stack |
 | [docs/CRASH-CONSISTENCY.md](docs/CRASH-CONSISTENCY.md) | Crash model |
 | [docs/PLATFORM.md](docs/PLATFORM.md) | Linux/Windows support |
 | [docs/STATE-MODEL.md](docs/STATE-MODEL.md) | Event queue + idempotency |
 | [AGENTS.md](AGENTS.md) | Contributor/DoD checklist |
+
+## Tools
+
+| Script | Purpose |
+|---|---|
+| [tools/dump_triage.py](tools/dump_triage.py) | Local triage of Accelerator dumps: removes the engine `crash`-command test dumps, keeps real crashes ([usage](tools/README.md)) |
+| [tools/scene_scan.py](tools/scene_scan.py) | Offline "Scenes" string-table size estimate for a map or VPK ([usage](tools/README.md)) |
 
 ## Build
 
