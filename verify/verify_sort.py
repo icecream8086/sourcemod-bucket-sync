@@ -7,22 +7,13 @@ model proving (a) output is sorted and (b) output is a permutation of input.
 """
 import sys
 
-from z3 import And, If, Implies, Int, Ints, Not, Or, Solver, Sum, unsat
+from z3 import And, If, Implies, Int, Ints, Sum
+
+from z3_contract import Checker
 
 
 def swap(x, y):
     return If(x <= y, x, y), If(x <= y, y, x)
-
-
-def check(name: str, formula) -> bool:
-    solver = Solver()
-    solver.add(Not(formula))
-    result = solver.check()
-    if result == unsat:
-        print(f"[PASS] {name}")
-        return True
-    print(f"[FAIL] {name}")
-    return False
 
 
 def main() -> int:
@@ -33,8 +24,6 @@ def main() -> int:
     a, c = swap(a, c)
     b, d = swap(b, d)
     b, c = swap(b, c)
-
-    sorted_output = And(a <= b, b <= c, c <= d)
 
     inputs = [Int(f"in{i}") for i in range(4)]
     # Relate symbolic inputs to the network by re-running it symbolically.
@@ -53,10 +42,10 @@ def main() -> int:
         for value in range(4)
     ])
 
-    ok = True
-    ok &= check("network output is sorted", And(a <= b, b <= c, c <= d))
-    ok &= check("bounded inputs: output is a permutation", Implies(bounded, multiset))
-    return 0 if ok else 1
+    checker = Checker()
+    checker.prove("network output is sorted", And(a <= b, b <= c, c <= d))
+    checker.prove("bounded inputs: output is a permutation", Implies(bounded, multiset))
+    return checker.finish("4-element sorting network")
 
 
 if __name__ == "__main__":

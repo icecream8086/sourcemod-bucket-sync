@@ -9,18 +9,9 @@ use a translation-validation tool; the contract here is the mathematical core.
 """
 import sys
 
-from z3 import Not, Reals, Solver, unsat
+from z3 import Reals
 
-
-def check(name: str, formula) -> bool:
-    solver = Solver()
-    solver.add(Not(formula))
-    result = solver.check()
-    if result == unsat:
-        print(f"[PASS] {name}")
-        return True
-    print(f"[FAIL] {name}")
-    return False
+from z3_contract import Checker
 
 
 def main() -> int:
@@ -30,13 +21,12 @@ def main() -> int:
     # Vector lanes compute the same polynomial with a different association.
     vector = dz * dz + (dy * dy + dx * dx)
 
-    ok = True
-    ok &= check("scalar == vector formulation", scalar == vector)
-    ok &= check("squared distance is non-negative", scalar >= 0)
-    ok &= check("symmetry: d(dx) == d(-dx)",
-                (dx * dx) == ((-dx) * (-dx)))
-    print("note: sqrt and float rounding are outside this model")
-    return 0 if ok else 1
+    c = Checker()
+    c.prove("scalar == vector formulation", scalar == vector)
+    c.prove("squared distance is non-negative", scalar >= 0)
+    c.prove("symmetry: d(dx) == d(-dx)", (dx * dx) == ((-dx) * (-dx)))
+    c.info("sqrt and float rounding are outside this model")
+    return c.finish("distance primitive")
 
 
 if __name__ == "__main__":
