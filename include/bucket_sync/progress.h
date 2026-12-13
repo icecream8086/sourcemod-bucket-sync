@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <limits>
 #include <string_view>
 
 namespace bucket_sync
@@ -48,16 +49,19 @@ struct ProgressSnapshot
     {
         if (bytes_total == 0)
             return 0.0;
-        return static_cast<double>(bytes_done) * 100.0 /
-               static_cast<double>(bytes_total);
+        const double percent = static_cast<double>(bytes_done) * 100.0 /
+                               static_cast<double>(bytes_total);
+        return percent > 100.0 ? 100.0 : percent;
     }
 
     [[nodiscard]] double CurrentFilePercent() const noexcept
     {
         if (current_file_bytes_total == 0)
             return 0.0;
-        return static_cast<double>(current_file_bytes_done) * 100.0 /
-               static_cast<double>(current_file_bytes_total);
+        const double percent =
+            static_cast<double>(current_file_bytes_done) * 100.0 /
+            static_cast<double>(current_file_bytes_total);
+        return percent > 100.0 ? 100.0 : percent;
     }
 };
 
@@ -108,6 +112,21 @@ public:
         current_file_.store(index, std::memory_order_relaxed);
         current_file_bytes_total_.store(bytes, std::memory_order_relaxed);
         current_file_bytes_done_.store(0, std::memory_order_relaxed);
+    }
+
+    // Sequential archive downloads call this: if the planning-time size was
+    // stale/unknown, grow the denominator before resetting the per-file view.
+    void FileStartedAdjustTotal(std::uint64_t index,
+                                std::uint64_t bytes) noexcept
+    {
+        const std::uint64_t done =
+            bytes_done_.load(std::memory_order_relaxed);
+        const std::uint64_t total =
+            bytes_total_.load(std::memory_order_relaxed);
+        if (done <= std::numeric_limits<std::uint64_t>::max() - bytes &&
+            done + bytes > total)
+            bytes_total_.store(done + bytes, std::memory_order_relaxed);
+        FileStarted(index, bytes);
     }
 
     void FileFinished() noexcept
