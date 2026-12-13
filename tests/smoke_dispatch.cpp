@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <iostream>
 #include <vector>
 
 #include "template_ext/distance.h"
@@ -11,7 +12,7 @@ void Check(bool condition, const char *what)
 {
     if (!condition)
     {
-        std::printf("FAIL: %s\n", what);
+        std::cerr << "FAIL: " << what << '\n';
         ++g_Failures;
     }
 }
@@ -44,15 +45,24 @@ void TestFoolProofing()
 {
     float out[1] = {};
     const float one[1] = {1.0f};
+    const auto one_span = std::span<const float>(one);
+    const auto out_span = std::span<float>(out);
 
-    Check(!template_ext::DistanceBatchScalar(one, one, one, one, one, one, nullptr, 1),
-          "null output rejected");
-    Check(!template_ext::DistanceBatchScalar(one, nullptr, one, one, one, one, out, 1),
-          "null component rejected");
-    Check(!template_ext::DistanceBatchScalar(one, one, one, one, one, one, out,
-                                             template_ext::MaxDistanceBatch() + 1),
+    Check(!template_ext::DistanceBatchScalar(
+              one_span, one_span, one_span, one_span, one_span, one_span,
+              std::span<float>{}, 1),
+          "empty output rejected");
+    Check(!template_ext::DistanceBatchScalar(
+              one_span, std::span<const float>{}, one_span, one_span,
+              one_span, one_span, out_span, 1),
+          "empty component rejected");
+    Check(!template_ext::DistanceBatchScalar(
+              one_span, one_span, one_span, one_span, one_span, one_span,
+              out_span, template_ext::MaxDistanceBatch() + 1),
           "overflow-sized count rejected");
-    Check(template_ext::DistanceBatchScalar(one, one, one, one, one, one, out, 0),
+    Check(template_ext::DistanceBatchScalar(
+              one_span, one_span, one_span, one_span, one_span, one_span,
+              out_span, 0),
           "empty batch accepted");
 }
 }

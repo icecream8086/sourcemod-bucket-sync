@@ -20,6 +20,33 @@ int main()
 
     tracker.Reset();
     tracker.Begin(1000, 2);
+    tracker.AddBytes(900);
+    tracker.FileStartedAdjustTotal(1, 400);
+    const auto adjusted = tracker.Snapshot();
+    if (adjusted.bytes_total != 1300 ||
+        adjusted.Percent() > 100.0)
+    {
+        std::cerr << "FAIL: archive total adjustment\n";
+        return 1;
+    }
+    tracker.AddBytes(400);
+    if (tracker.Snapshot().Percent() != 100.0)
+    {
+        std::cerr << "FAIL: percent after adjustment\n";
+        return 1;
+    }
+
+    tracker.Reset();
+    tracker.Begin(100, 1);
+    tracker.AddBytes(250);
+    if (tracker.Snapshot().Percent() != 100.0)
+    {
+        std::cerr << "FAIL: percent clamp\n";
+        return 1;
+    }
+
+    tracker.Reset();
+    tracker.Begin(1000, 2);
     tracker.FileStarted(0, 400);
     tracker.AddBytes(100);
     const auto file_snapshot = tracker.Snapshot();

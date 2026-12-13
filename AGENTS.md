@@ -17,7 +17,7 @@ cmake -S . -B build-san -DTEMPLATE_BUILD_EXTENSION=OFF -DTEMPLATE_SANITIZE=addre
 cmake --build build-san -j && ctest --test-dir build-san --output-on-failure
 
 
-# L4D2 强制 strict profile（clang++-strict + lifetime 注解）
+# L4D2 强制 strict profile（默认即 clang++-strict + C++20；显式指定可覆盖）
 cmake -S . -B build-strict \
   -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/clang-strict.cmake \
   -DTEMPLATE_BUILD_EXTENSION=OFF

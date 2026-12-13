@@ -27,7 +27,7 @@ public:
     static void ForceScalar(bool force);
 
 private:
-    void Transform(const std::uint8_t *block);
+    void Transform(std::span<const std::byte> block);
 
     std::array<std::uint32_t, 8> state_{};
     std::array<std::uint8_t, 64> buffer_{};

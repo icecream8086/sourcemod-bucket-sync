@@ -9,6 +9,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <thread>
 #include <vector>
 
@@ -37,14 +38,22 @@ private:
 class ChunkPool
 {
 public:
+    struct ChunkBuffer
+    {
+        std::span<std::byte> bytes;
+        std::size_t slot = static_cast<std::size_t>(-1);
+
+        explicit operator bool() const noexcept { return !bytes.empty(); }
+    };
+
     ChunkPool(std::size_t chunk_size, std::size_t chunk_count);
 
     ChunkPool(const ChunkPool &) = delete;
     ChunkPool &operator=(const ChunkPool &) = delete;
 
-    // Returns nullptr when the pool is exhausted; never allocates.
-    [[nodiscard]] std::unique_ptr<std::byte[]> TryAcquire();
-    void Release(std::unique_ptr<std::byte[]> buffer) noexcept;
+    // Returns an empty view when the pool is exhausted; never allocates.
+    [[nodiscard]] ChunkBuffer TryAcquire();
+    void Release(ChunkBuffer buffer) noexcept;
 
     [[nodiscard]] std::size_t ChunkSize() const noexcept { return chunk_size_; }
     [[nodiscard]] std::size_t Capacity() const noexcept { return chunk_count_; }
@@ -54,7 +63,8 @@ private:
     std::size_t chunk_size_;
     std::size_t chunk_count_;
     mutable std::mutex mutex_;
-    std::vector<std::unique_ptr<std::byte[]>> free_;
+    std::vector<std::unique_ptr<std::byte[]>> all_;
+    std::vector<std::size_t> free_;
 };
 
 // Bounded worker pool. TrySubmit() is non-blocking and safe from the game

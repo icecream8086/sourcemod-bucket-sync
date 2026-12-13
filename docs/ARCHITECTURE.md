@@ -11,14 +11,19 @@ flowchart TB
     subgraph WorkerPool["Bounded worker pool"]
         CFG[reload TOML]
         RUN[download runner]
+        RES[remote resolver<br/>Steam API / gamemaps page]
         CLEAN[clean / prune / resetconf]
     end
     subgraph Storage["Object storage"]
         OD[OpenDAL C]
         R2[(R2 / S3 / WebDAV)]
     end
+    subgraph Remote["Remote sources"]
+        HTTP[libcurl static]
+        CDN[(Steam CDN / gamemaps)]
+    end
     subgraph Local["srcds root"]
-        PART[.part + .sha256 + .bitmap]
+        PART[.part + .sha256 + .bitmap + .durable]
         TARGET[final target]
         MANIFEST[state manifest]
     end
@@ -27,6 +32,7 @@ flowchart TB
     STATUS -->|lock-free snapshot| GameThread
     CFG --> RUN
     RUN --> OD --> R2
+    RUN --> RES --> HTTP --> CDN
     RUN --> PART
     RUN -->|SHA-256 + VPK check| TARGET
     RUN <--> MANIFEST

@@ -6,14 +6,31 @@
 
 | 特性 | 探测表达式 | 备注 |
 |---|---|---|
-| SSE4.2 | `__builtin_cpu_supports("sse4.2")` | 基线之上 |
-| AVX | `__builtin_cpu_supports("avx") && osxsave` | 需要 OS 支持 XSAVE |
-| AVX2 | `__builtin_cpu_supports("avx2") && osxsave` | 32 位 i386 只有 8 个 `ymm` |
-| FMA | `__builtin_cpu_supports("fma")` | 依赖 AVX |
-| BMI2 | `__builtin_cpu_supports("bmi2")` | 32 位只有 32 位形式 |
-| AVX-512 | `__builtin_cpu_supports("avx512f") && osxsave` | 需检查 opmask/ZMM 状态 |
+| SSE4.2 | CPUID.1:ECX[20] | 基线之上 |
+| AVX | CPUID.1:ECX[28] + XCR0[2:1] | 需要 OS 支持 XSAVE/AVX |
+| AVX2 | CPUID.7:EBX[5] + XCR0[2:1] | 32 位 i386 只有 8 个 `ymm` |
+| FMA | CPUID.1:ECX[12] | 依赖 AVX |
+| BMI2 | CPUID.7:EBX[8] | 32 位只有 32 位形式 |
+| AVX-512 | CPUID.7:EBX[16] + XCR0[7:5] | 需检查 opmask/ZMM 状态 |
 
-`osxsave` 来自 CPUID.1:ECX[27]；`__builtin_cpu_supports` 会做 OS 检查，但模板仍显式记录，便于日志。
+`osxsave` 在模板中表示 **OS 已同时启用 XMM 和 YMM 状态**（`XCR0 & 0x6 == 0x6`），
+不是裸的 CPUID.1:ECX[27]。只检查 OSXSAVE 会在未启用 YMM 的 OS/虚拟机里
+选中 AVX2，随后 `#UD`。
+
+## 运行时派发模型
+
+采用工业界常用的 **one-time CPUID + function table**，不用 IFUNC：
+
+1. `DetectCpuFeatures()` 只做一次 CPUID + `xgetbv`；
+2. `DefaultDistanceBatchFn()` 用函数内 `static const` 缓存选择结果，初始化在
+   任何 worker 线程启动之前完成；
+3. dispatcher 返回函数指针；业务代码只通过它调用，不直接碰 AVX2 符号；
+4. AVX2 实现带 `target("avx2,fma")` + `noinline`，baseline TU 由全局
+   `-mno-avx*` 禁止自动生成 VEX；
+5. `scripts/audit_isa.sh` 反汇编检查 baseline 函数中是否混入 VEX/YMM/ZMM。
+
+IFUNC 在 32 位静态扩展里跨 glibc/loader 风险高，暂不使用；`target_clones`
+同样依赖链接器 resolver，不作为默认。
 
 ## 红线
 

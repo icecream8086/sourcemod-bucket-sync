@@ -22,6 +22,30 @@ public:
         std::string sha256;
     };
 
+    // One extracted file, relative to the archive destination directory.
+    struct ArchiveFile
+    {
+        std::uint64_t size = 0;
+        std::string sha256;
+    };
+
+    // A successfully published archive tree. `identity` is the backend
+    // etag/mtime string; an empty identity disables idempotent skipping.
+    struct ArchiveEntry
+    {
+        std::string key; // page URL#part URL or object key
+        std::uint64_t size = 0;
+        std::string identity;
+        // True when `files` came from the archive staging tree, so prune may
+        // remove exactly those files from a shared destination. Older records
+        // default false and are never treated as ownership proof.
+        bool managed_files = false;
+        std::map<std::string, ArchiveFile> files;
+    };
+
+    // One shared target can contain several archives; ownership is per key.
+    using ArchiveEntries = std::map<std::string, ArchiveEntry>;
+
     explicit StateStore(std::filesystem::path path = {}) : path_(std::move(path)) {}
 
     void SetPath(std::filesystem::path path) { path_ = std::move(path); }
@@ -34,13 +58,42 @@ public:
 
     [[nodiscard]] bool Match(const std::string &dest, const std::string &key,
                              std::uint64_t size, const std::string &sha256) const;
+    // Like Match, but allows a one-time identity migration when the target
+    // content (size + sha256) is unchanged. Used when old state records used a
+    // rotating CDN URL and the new record uses a stable Steam/gamemaps id.
+    [[nodiscard]] bool MatchOrMigrate(const std::string &dest,
+                                      const std::string &key,
+                                      std::uint64_t size,
+                                      const std::string &sha256,
+                                      bool *migrated = nullptr);
     void Update(const std::string &dest, const std::string &key, std::uint64_t size,
                 const std::string &sha256);
     void Erase(const std::string &dest);
 
+    [[nodiscard]] const ArchiveEntry *
+    FindArchive(const std::string &dest, const std::string &key) const;
+    [[nodiscard]] const ArchiveEntries *
+    FindArchives(const std::string &dest) const;
+    void UpdateArchive(const std::string &dest, const std::string &key,
+                       ArchiveEntry entry);
+    void EraseArchive(const std::string &dest, const std::string &key);
+    void EraseArchives(const std::string &dest);
+
+    // Read-only manifest view for clean/prune: dest path -> recorded identity.
+    [[nodiscard]] const std::map<std::string, Entry> &Entries() const
+    {
+        return files_;
+    }
+
+    [[nodiscard]] const std::map<std::string, ArchiveEntries> &Archives() const
+    {
+        return archives_;
+    }
+
 private:
     std::filesystem::path path_;
     std::map<std::string, Entry> files_;
+    std::map<std::string, ArchiveEntries> archives_;
 };
 
 } // namespace bucket_sync

@@ -17,6 +17,7 @@ Only header-only libraries are allowed (no new shared objects / GLIBC symbols).
 | `tomlplusplus/` | https://github.com/marzer/tomlplusplus | MIT | TOML 配置/清单解析 | **已接入** `bucket_sync_core`（`TOML_EXCEPTIONS=0`） |
 | `nlohmann_json/` | https://github.com/nlohmann/json | MIT | 队列/状态持久化（JSON） | 未接入，待下载队列 |
 | `tl_expected/` | https://github.com/TartanLlama/expected | CC0 | `Result<T>` 错误传播 | **已接入** `bucket_sync/result.h` |
+| `googletest/` | https://github.com/google/googletest (Debian 1.12.1 source) | BSD-3-Clause | 文件系统/破坏性操作安全测试 | **仅测试**：`bucket_sync_fs_safety_gtest`，不进扩展 |
 
 ## 为什么是这几个
 
@@ -30,6 +31,7 @@ AVX2/SSE 相关的 `highway`、`xsimd` **没有 vendor**：它们的运行时分
 ## 引入规则
 
 1. 只放 header（`.h`/`.hpp`）+ LICENSE/README；
+   GoogleTest 是唯一例外：仅用于 host-side safety tests，不链接进扩展；
 2. 在 `third_party/README.md` 登记来源、License、用途、是否接入；
 3. 不在业务代码里直接 `#include` 整库入口除非确实使用；
 4. 升级时单独提交，跑一遍 `ctest`、`check_isa` 与 `verify`。

@@ -17,16 +17,25 @@ int main()
     std::printf("avx2=%d osxsave=%d\n", features.avx2, features.osxsave);
 
     ankerl::nanobench::Bench bench;
-    bench.title("distance batch (SoA)").unit("distance").warmup(10).relative(true);
+    bench.title("distance batch (SoA)")
+        .unit("distance")
+        .warmup(10)
+        .minEpochIterations(20)
+        .epochs(5)
+        .relative(true);
     bench.run("scalar", [&] {
-        template_ext::DistanceBatchScalar(ax.data(), ay.data(), az.data(),
-                                          bx.data(), by.data(), bz.data(),
-                                          out.data(), count);
+        template_ext::DistanceBatchScalar(
+            std::span<const float>(ax), std::span<const float>(ay),
+            std::span<const float>(az), std::span<const float>(bx),
+            std::span<const float>(by), std::span<const float>(bz),
+            std::span<float>(out), count);
     });
     bench.run("avx2", [&] {
-        template_ext::DistanceBatchAVX2(ax.data(), ay.data(), az.data(),
-                                        bx.data(), by.data(), bz.data(),
-                                        out.data(), count);
+        template_ext::DistanceBatchAVX2(
+            std::span<const float>(ax), std::span<const float>(ay),
+            std::span<const float>(az), std::span<const float>(bx),
+            std::span<const float>(by), std::span<const float>(bz),
+            std::span<float>(out), count);
     });
     ankerl::nanobench::doNotOptimizeAway(out.data());
     return 0;

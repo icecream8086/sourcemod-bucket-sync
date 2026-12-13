@@ -30,6 +30,18 @@ int main()
     if (loaded.Match("addons/a.vpk", "maps/a.vpk", 4, std::string(64, 'a')))
         return 1;
 
+    // Old URL identity can migrate once to the stable Steam/gamemaps identity
+    // when the target content is unchanged.
+    bool migrated = false;
+    if (!loaded.MatchOrMigrate("addons/a.vpk", "steam:42", 3,
+                               std::string(64, 'a'), &migrated) ||
+        !migrated)
+        return 1;
+    if (!loaded.Match("addons/a.vpk", "steam:42", 3, std::string(64, 'a')))
+        return 1;
+    if (loaded.Match("addons/a.vpk", "maps/a.vpk", 3, std::string(64, 'a')))
+        return 1;
+
     {
         std::ofstream bad(path);
         bad << "{not json";
