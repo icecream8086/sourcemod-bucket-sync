@@ -255,9 +255,9 @@ RUN --mount=type=cache,target=/download-cache,sharing=shared \
         test -f "/opt/http-deps/lib/${lib}.a"; \
         obj=$(ar t "/opt/http-deps/lib/${lib}.a" | head -1); \
         ( cd /tmp && ar x "/opt/http-deps/lib/${lib}.a" "$obj" \
-            && file "$obj" | grep -q 'ELF 32-bit.*Intel 80386' \
+            && file "$obj" | grep 'ELF 32-bit.*Intel 80386' >/dev/null \
             && rm -f "$obj" ); \
-        readelf -h "/opt/http-deps/lib/${lib}.a" | grep -q 'Machine:.*Intel 80386'; \
+        readelf -h "/opt/http-deps/lib/${lib}.a" | grep 'Machine:.*Intel 80386' >/dev/null; \
     done; \
     printf '%s\n' \
         '#include <curl/curl.h>' \
@@ -271,7 +271,7 @@ RUN --mount=type=cache,target=/download-cache,sharing=shared \
     gcc -m32 -O2 -I/opt/http-deps/include -o /tmp/curl-smoke /tmp/curl-smoke.c \
         -L/opt/http-deps/lib -L/opt/archive-deps/lib \
         -lcurl -lssl -lcrypto -lz -ldl -lpthread; \
-    file /tmp/curl-smoke | grep -q 'ELF 32-bit.*Intel 80386'; \
+    file /tmp/curl-smoke | grep 'ELF 32-bit.*Intel 80386' >/dev/null; \
     /tmp/curl-smoke; \
     if ldd /tmp/curl-smoke | grep -Eq 'libcurl|libssl|libcrypto'; then \
         echo 'smoke binary unexpectedly links a shared HTTP library' >&2; exit 1; \
