@@ -8,7 +8,7 @@ SourceMod extension + plugin that syncs addon assets from object storage
 Built for L4D2, but the sync map is asset-agnostic: VPK, BSP, materials,
 configs and other files all use the same `key -> dest` rules.
 
-Current release: **1.0.0-beta**.
+Current release: **1.0.1**.
 
 ## How it works
 
