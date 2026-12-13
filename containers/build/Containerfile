@@ -1,75 +1,322 @@
 # syntax=docker/dockerfile:1.7
 #
-# Self-contained Linux build environment for sourcemod-bucket-sync.
-# Built and reused by .github/workflows/ci.yml with BuildKit/GHA cache.
+# Thin project layer over the shared SourceMod C++ toolchain image.
+#
+# Base: ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1
+# It supplies Debian 12, Clang 23 strict, CMake/Ninja, 32-bit multilib,
+# sanitizer runtimes, z3 and qemu. This file only adds the archive/HTTP/SDK
+# dependency layers.
+#
+# Stages:
+#   opendal   -> pinned 32-bit OpenDAL C library
+#   toolchain -> thin base + project build packages
+#   deps      -> pinned static 32-bit archive + HTTP stacks
+#   final     -> pinned SourceMod/HL2SDK + the two dep trees
+#
+# Everything project-specific is built from pinned upstream sources below.
+
+ARG BASE_IMAGE=ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1
 
 FROM rust:1.91-bookworm AS opendal
 
 ARG OPENDAL_VERSION=0.47.8
+ARG OPENDAL_URL="https://dlcdn.apache.org/opendal/apache-opendal-bindings-c-${OPENDAL_VERSION}-src.tar.gz"
 
+# Host-cache bind mounts are supplied by scripts/build-image.sh; CI leaves the
+# paths empty and downloads normally. Debian's default removes .debs after
+# installation, which defeats the cache, so keep them.
+RUN rm -f /etc/apt/apt.conf.d/docker-clean \
+    && printf '%s\n' \
+        'APT::Keep-Downloaded-Packages "true";' \
+        'Binary::apt::APT::Keep-Downloaded-Packages "true";' \
+        > /etc/apt/apt.conf.d/99keep-downloaded
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        cmake clang libclang-dev gcc-multilib g++-multilib \
+        aria2 cmake clang libclang-dev gcc-multilib g++-multilib \
     && rm -rf /var/lib/apt/lists/*
 
 RUN rustup target add i686-unknown-linux-gnu
 
-RUN curl -fL --retry 3 \
-        -o /tmp/opendal.tar.gz \
-        "https://dlcdn.apache.org/opendal/apache-opendal-bindings-c-${OPENDAL_VERSION}-src.tar.gz" \
-    && tar xzf /tmp/opendal.tar.gz -C /tmp \
+RUN mkdir -p /root/.cache/opendal /tmp/cargo-target \
+    && if [ ! -s "/root/.cache/opendal/opendal-${OPENDAL_VERSION}.tar.gz" ]; then \
+         aria2c -x16 -s16 -c \
+           --dir=/root/.cache/opendal \
+           -o "opendal-${OPENDAL_VERSION}.tar.gz" \
+           --auto-file-renaming=false \
+           --allow-overwrite=true \
+           "${OPENDAL_URL}"; \
+       fi \
+    && tar xzf "/root/.cache/opendal/opendal-${OPENDAL_VERSION}.tar.gz" -C /tmp \
     && cd "/tmp/apache-opendal-bindings-c-${OPENDAL_VERSION}-src/bindings/c" \
-    && cargo build --release --target i686-unknown-linux-gnu \
+    && CARGO_TARGET_DIR=/tmp/cargo-target cargo build --release --target i686-unknown-linux-gnu \
         --features "opendal/services-s3,opendal/services-webdav" \
     && mkdir -p /opt/opendal \
-    && cp "$(find target/i686-unknown-linux-gnu/release -maxdepth 2 -name libopendal_c.so | head -1)" \
+    && cp "$(find /tmp/cargo-target/i686-unknown-linux-gnu/release -maxdepth 2 -name libopendal_c.so | head -1)" \
         /opt/opendal/libopendal_c.so
 
-FROM debian:12
 
-ARG SOURCEMOD_COMMIT=f1a653c8551bf9d25c604024959cae2bcc05658a
-ARG HL2SDK_COMMIT=ee978cde412bb8720453f1f89e5748ec1449a4b3
+# --------------------------------------------------------------- toolchain
+# Thin project layer over the shared SourceMod C++ toolchain image.
+FROM ${BASE_IMAGE} AS toolchain
+
+# Local builds keep .debs in the host cache; CI removes them from the image.
+ARG KEEP_DEBS=0
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV PATH=/usr/local/bin:$PATH
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        build-essential ca-certificates curl git gnupg \
-        cmake ninja-build clang lld \
-        gcc-multilib g++-multilib \
-        pkg-config libssl-dev \
-        file zip unzip python3 binutils \
-    && rm -rf /var/lib/apt/lists/*
+RUN rm -f /etc/apt/apt.conf.d/docker-clean \
+    && printf '%s\n' \
+        'APT::Keep-Downloaded-Packages "true";' \
+        'Binary::apt::APT::Keep-Downloaded-Packages "true";' \
+        > /etc/apt/apt.conf.d/99keep-downloaded
 
-# Latest LLVM from apt.llvm.org, while keeping Debian 12's GLIBC 2.36 baseline.
-RUN curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
-        | gpg --dearmor -o /usr/share/keyrings/llvm.gpg \
-    && echo 'deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-21 main' \
-        > /etc/apt/sources.list.d/llvm.list \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends clang-21 lld-21 \
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        aria2 \
+        build-essential ca-certificates curl git \
+        libssl-dev pkg-config xz-utils \
+        file zip unzip python3 binutils \
     && rm -rf /var/lib/apt/lists/* \
-    && ln -sf /usr/bin/clang-21 /usr/local/bin/clang \
-    && ln -sf /usr/bin/clang++-21 /usr/local/bin/clang++ \
-    && ln -sf /usr/bin/ld.lld-21 /usr/local/bin/ld.lld
+    && if [ "$KEEP_DEBS" != "1" ]; then rm -f /var/cache/apt/archives/*.deb; fi
 
 COPY scripts/clang-strict.sh /usr/local/bin/clang++-strict
-RUN chmod 0755 /usr/local/bin/clang++-strict
+RUN chmod 0755 /usr/local/bin/clang++-strict \
+    && clang++ --version | head -1
+
+
+# -------------------------------------------------------------------- deps
+# Static 32-bit archive stack (libarchive + zstd + zlib) and HTTP stack
+# (libcurl + OpenSSL). Both are linked into the extension, so no new runtime
+# .so is added. Kept in a separate stage so the compiler/toolchain layer and
+# the SDK layer are not invalidated by a dependency change.
+FROM toolchain AS deps
+
+ARG ZLIB_VERSION=1.3.1
+ARG ZLIB_SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
+ARG ZSTD_VERSION=1.5.7
+ARG ZSTD_SHA256=eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
+ARG LIBARCHIVE_VERSION=3.8.11
+ARG LIBARCHIVE_SHA256=a3dc0872b1b39da34dc18ef1b944f0f11ffd37425d70ae04be679279f1cf43d2
+ARG LIBSSL_DEV_VERSION=3.0.22-1~deb12u2
+ARG CURL_VERSION=8.11.1
+ARG CURL_SHA256=c7ca7db48b0909743eaef34250da02c19bc61d4f1dcedd6603f109409536ab56
+
+# Build a minimal static 32-bit archive stack. Only zlib + zstd filters are
+# enabled; bzip2/lzma/lz4/openssl/xml are disabled so the extension links
+# without pulling extra shared libraries.
+RUN --mount=type=cache,target=/download-cache,sharing=shared \
+    set -eux; \
+    download() { \
+        name="$1"; url="$2"; \
+        if [ ! -s "/download-cache/$name" ]; then \
+            aria2c -x16 -s16 -c --dir=/download-cache -o "$name" \
+                --auto-file-renaming=false --allow-overwrite=true \
+                --retry-wait=5 --max-tries=5 --timeout=60 "$url" \
+                || curl -fL --retry 20 --retry-all-errors --retry-delay 5 \
+                    --connect-timeout 30 --speed-time 120 --speed-limit 1024 \
+                    -o "/download-cache/$name" "$url"; \
+        fi; \
+        cp "/download-cache/$name" "$name"; \
+    }; \
+    fetch() { \
+        name="$1"; url="$2"; sha="$3"; \
+        for attempt in 1 2 3; do \
+            download "$name" "$url"; \
+            if echo "$sha  $name" | sha256sum -c -; then return 0; fi; \
+            rm -f "/download-cache/$name" "$name"; \
+        done; \
+        return 1; \
+    }; \
+    mkdir -p /opt/archive-deps/src; \
+    cd /opt/archive-deps/src; \
+    fetch "zlib-${ZLIB_VERSION}.tar.gz" \
+        "https://zlib.net/fossils/zlib-${ZLIB_VERSION}.tar.gz" "${ZLIB_SHA256}"; \
+    tar xzf "zlib-${ZLIB_VERSION}.tar.gz"; \
+    cd "zlib-${ZLIB_VERSION}"; \
+    CFLAGS="-m32 -fPIC -O2" ./configure --static --prefix=/opt/archive-deps; \
+    make -j"$(nproc)"; \
+    make install; \
+    cd ..; \
+    fetch "zstd-${ZSTD_VERSION}.tar.gz" \
+        "https://github.com/facebook/zstd/releases/download/v${ZSTD_VERSION}/zstd-${ZSTD_VERSION}.tar.gz" "${ZSTD_SHA256}"; \
+    tar xzf "zstd-${ZSTD_VERSION}.tar.gz"; \
+    cmake -S "zstd-${ZSTD_VERSION}/build/cmake" -B zstd-build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_C_FLAGS="-m32 -fPIC" \
+        -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+        -DZSTD_BUILD_STATIC=ON \
+        -DZSTD_BUILD_SHARED=OFF \
+        -DZSTD_BUILD_PROGRAMS=OFF \
+        -DZSTD_BUILD_TESTS=OFF \
+        -DCMAKE_INSTALL_PREFIX=/opt/archive-deps; \
+    cmake --build zstd-build -j"$(nproc)"; \
+    cmake --install zstd-build; \
+    fetch "libarchive-${LIBARCHIVE_VERSION}.tar.xz" \
+        "https://github.com/libarchive/libarchive/releases/download/v${LIBARCHIVE_VERSION}/libarchive-${LIBARCHIVE_VERSION}.tar.xz" "${LIBARCHIVE_SHA256}"; \
+    tar xf "libarchive-${LIBARCHIVE_VERSION}.tar.xz"; \
+    cmake -S "libarchive-${LIBARCHIVE_VERSION}" -B libarchive-build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_C_FLAGS="-m32 -fPIC" \
+        -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+        -DBUILD_SHARED_LIBS=OFF \
+        -DCMAKE_INSTALL_PREFIX=/opt/archive-deps \
+        -DCMAKE_PREFIX_PATH=/opt/archive-deps \
+        -DZLIB_INCLUDE_DIR=/opt/archive-deps/include \
+        -DZLIB_LIBRARY=/opt/archive-deps/lib/libz.a \
+        -DZSTD_INCLUDE_DIR=/opt/archive-deps/include \
+        -DZSTD_LIBRARY=/opt/archive-deps/lib/libzstd.a \
+        -DENABLE_ZLIB=ON \
+        -DENABLE_ZSTD=ON \
+        -DENABLE_BZip2=OFF \
+        -DENABLE_LZMA=OFF \
+        -DENABLE_LZ4=OFF \
+        -DENABLE_LZO=OFF \
+        -DENABLE_OPENSSL=OFF \
+        -DENABLE_MBEDTLS=OFF \
+        -DENABLE_NETTLE=OFF \
+        -DENABLE_LIBXML2=OFF \
+        -DENABLE_EXPAT=OFF \
+        -DENABLE_PCREPOSIX=OFF \
+        -DENABLE_PCRE2POSIX=OFF \
+        -DENABLE_ACL=OFF \
+        -DENABLE_XATTR=OFF \
+        -DENABLE_ICONV=OFF \
+        -DENABLE_TEST=OFF \
+        -DENABLE_TAR=OFF \
+        -DENABLE_CPIO=OFF \
+        -DENABLE_CAT=OFF \
+        -DENABLE_UNZIP=OFF; \
+    cmake --build libarchive-build -j"$(nproc)"; \
+    cmake --install libarchive-build; \
+    cd /; \
+    rm -rf /opt/archive-deps/src; \
+    test -f /opt/archive-deps/lib/libarchive.a; \
+    test -f /opt/archive-deps/lib/libzstd.a; \
+    test -f /opt/archive-deps/lib/libz.a; \
+    file /opt/archive-deps/lib/libarchive.a \
+         /opt/archive-deps/lib/libzstd.a \
+         /opt/archive-deps/lib/libz.a
+
+# Build a minimal static 32-bit libcurl + OpenSSL stack. libssl-dev:i386
+# provides the 32-bit libssl.a/libcrypto.a and headers; curl is compiled
+# against them into /opt/http-deps (static only, minimal protocol set).
+RUN --mount=type=cache,target=/download-cache,sharing=shared \
+    set -eux; \
+    download() { \
+        name="$1"; url="$2"; \
+        if [ ! -s "/download-cache/$name" ]; then \
+            aria2c -x16 -s16 -c --dir=/download-cache -o "$name" \
+                --auto-file-renaming=false --allow-overwrite=true \
+                --retry-wait=5 --max-tries=5 --timeout=60 "$url" \
+                || curl -fL --retry 20 --retry-all-errors --retry-delay 5 \
+                    --connect-timeout 30 --speed-time 120 --speed-limit 1024 \
+                    -o "/download-cache/$name" "$url"; \
+        fi; \
+        cp "/download-cache/$name" "$name"; \
+    }; \
+    fetch() { \
+        name="$1"; url="$2"; sha="$3"; \
+        for attempt in 1 2 3; do \
+            download "$name" "$url"; \
+            if echo "$sha  $name" | sha256sum -c -; then return 0; fi; \
+            rm -f "/download-cache/$name" "$name"; \
+        done; \
+        return 1; \
+    }; \
+    dpkg --add-architecture i386; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends "libssl-dev:i386=${LIBSSL_DEV_VERSION}"; \
+    rm -rf /var/lib/apt/lists/*; \
+    mkdir -p /opt/http-deps/lib /opt/http-deps/include /opt/http-deps/src; \
+    cp -a /usr/lib/i386-linux-gnu/libssl.a /usr/lib/i386-linux-gnu/libcrypto.a /opt/http-deps/lib/; \
+    cp -a /usr/include/openssl /opt/http-deps/include/; \
+    cd /opt/http-deps/src; \
+    fetch "curl-${CURL_VERSION}.tar.xz" \
+        "https://curl.se/download/curl-${CURL_VERSION}.tar.xz" "${CURL_SHA256}"; \
+    tar xf "curl-${CURL_VERSION}.tar.xz"; \
+    cd "curl-${CURL_VERSION}"; \
+    CFLAGS="-m32 -fPIC -O2 -D_FILE_OFFSET_BITS=64" \
+    LDFLAGS="-m32" \
+    LIBS="-ldl -lpthread" \
+    ./configure --prefix=/opt/http-deps \
+        --with-openssl=/opt/http-deps \
+        --with-zlib=/opt/archive-deps \
+        --disable-shared --enable-static \
+        --disable-ldap --disable-ldaps \
+        --without-nghttp2 --without-libpsl --without-libidn2 \
+        --without-brotli --without-zstd --without-libssh2 \
+        --disable-rtsp --disable-dict --disable-telnet --disable-tftp \
+        --disable-ftp --disable-file --disable-gopher --disable-smtp \
+        --disable-imap --disable-pop3 --disable-manual; \
+    make -j"$(nproc)"; \
+    make install; \
+    cd /; \
+    rm -rf /opt/http-deps/src; \
+    for lib in libcurl libssl libcrypto; do \
+        test -f "/opt/http-deps/lib/${lib}.a"; \
+        obj=$(ar t "/opt/http-deps/lib/${lib}.a" | head -1); \
+        ( cd /tmp && ar x "/opt/http-deps/lib/${lib}.a" "$obj" \
+            && file "$obj" | grep -q 'ELF 32-bit.*Intel 80386' \
+            && rm -f "$obj" ); \
+        readelf -h "/opt/http-deps/lib/${lib}.a" | grep -q 'Machine:.*Intel 80386'; \
+    done; \
+    printf '%s\n' \
+        '#include <curl/curl.h>' \
+        '#include <stdio.h>' \
+        'int main(void) {' \
+        '    curl_version_info_data *info = curl_version_info(CURLVERSION_NOW);' \
+        '    printf("curl_version=%s ssl=%s\n",' \
+        '           curl_version(), info->ssl_version ? info->ssl_version : "(none)");' \
+        '    return 0;' \
+        '}' > /tmp/curl-smoke.c; \
+    gcc -m32 -O2 -I/opt/http-deps/include -o /tmp/curl-smoke /tmp/curl-smoke.c \
+        -L/opt/http-deps/lib -L/opt/archive-deps/lib \
+        -lcurl -lssl -lcrypto -lz -ldl -lpthread; \
+    file /tmp/curl-smoke | grep -q 'ELF 32-bit.*Intel 80386'; \
+    /tmp/curl-smoke; \
+    if ldd /tmp/curl-smoke | grep -Eq 'libcurl|libssl|libcrypto'; then \
+        echo 'smoke binary unexpectedly links a shared HTTP library' >&2; exit 1; \
+    fi; \
+    rm -f /tmp/curl-smoke.c /tmp/curl-smoke; \
+    file /opt/http-deps/lib/libcurl.a \
+         /opt/http-deps/lib/libssl.a \
+         /opt/http-deps/lib/libcrypto.a; \
+    ls -l /opt/http-deps/lib
+
+
+# ------------------------------------------------------------------- final
+FROM toolchain
+
+ARG SOURCEMOD_COMMIT=f1a653c8551bf9d25c604024959cae2bcc05658a
+ARG HL2SDK_COMMIT=ee978cde412bb8720453f1f89e5748ec1449a4b3
 
 # Pinned SDK sources, including SourceMod's AMTL/sourcepawn submodules.
+# Fetch a single pinned commit (shallow) instead of the whole history: same
+# official repositories, far less transfer, and CI-friendly. No mirrors.
 RUN mkdir -p /opt/sdk \
-    && git clone --filter=blob:none https://github.com/alliedmodders/sourcemod.git /opt/sdk/sourcemod \
-    && git -C /opt/sdk/sourcemod checkout "${SOURCEMOD_COMMIT}" \
+    && git init /opt/sdk/sourcemod \
+    && git -C /opt/sdk/sourcemod remote add origin https://github.com/alliedmodders/sourcemod.git \
+    && (git -C /opt/sdk/sourcemod fetch --depth 1 origin "${SOURCEMOD_COMMIT}" \
+        || git -C /opt/sdk/sourcemod fetch origin "${SOURCEMOD_COMMIT}") \
+    && git -C /opt/sdk/sourcemod checkout --detach FETCH_HEAD \
     && git -C /opt/sdk/sourcemod submodule update --init --recursive --depth 1 \
     && cp -a /opt/sdk/sourcemod/public/amtl/amtl/. /opt/sdk/sourcemod/public/amtl/ \
-    && git clone --filter=blob:none https://github.com/alliedmodders/hl2sdk.git /opt/sdk/hl2sdk \
-    && git -C /opt/sdk/hl2sdk checkout "${HL2SDK_COMMIT}"
+    && git init /opt/sdk/hl2sdk \
+    && git -C /opt/sdk/hl2sdk remote add origin https://github.com/alliedmodders/hl2sdk.git \
+    && (git -C /opt/sdk/hl2sdk fetch --depth 1 origin "${HL2SDK_COMMIT}" \
+        || git -C /opt/sdk/hl2sdk fetch origin "${HL2SDK_COMMIT}") \
+    && git -C /opt/sdk/hl2sdk checkout --detach FETCH_HEAD
 
 COPY --from=opendal /opt/opendal/libopendal_c.so /opt/opendal/libopendal_c.so
+
+COPY --from=deps /opt/archive-deps /opt/archive-deps
+COPY --from=deps /opt/http-deps /opt/http-deps
 
 RUN clang++ --version \
     && file /opt/opendal/libopendal_c.so \
     && test -f /opt/sdk/sourcemod/public/smsdk_ext.h \
-    && test -f /opt/sdk/hl2sdk/lib/linux/libtier0_srv.so
+    && test -f /opt/sdk/hl2sdk/lib/linux/libtier0_srv.so \
+    && test -f /opt/archive-deps/lib/libarchive.a \
+    && test -f /opt/http-deps/lib/libcurl.a
 
 WORKDIR /work
 CMD ["/bin/bash"]

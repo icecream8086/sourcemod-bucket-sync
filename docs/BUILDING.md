@@ -2,12 +2,61 @@
 
 ## Host tests (no SDK)
 
+Default configure uses the L4D2 strict profile: `clang++-strict` + C++20,
+`-Werror`. If the wrapper is absent, CMake emits a warning and falls back to the
+host compiler; strict lifetime/ABI/GLIBC checks are then **not** active.
+
+Sanitizer builds automatically force shared libstdc++:
+static libstdc++ + ASan can hang in the loader. With the default clang wrapper,
+install its ASan runtime (`libclang_rt.asan*`) or configure sanitizers with GCC
+(`-DCMAKE_CXX_COMPILER=/usr/bin/g++ -DCMAKE_C_COMPILER=/usr/bin/gcc`).
+
+Bounds safety is enforced with `-Wunsafe-buffer-usage` for project sources and
+tests (download/archive/http/state, VPK, SHA, distance). Vendored third-party
+code remains exempt.
+
+Performance note: the distance ISA tests and the 32-bit benchmark still run;
+AVX2 on i386 is sensitive to host frequency/benchmark noise, so use repeated
+runs before drawing throughput conclusions.
+
+## Toolchain image
+
+The build image is a thin layer over the published SourceMod C++ toolchain:
+
+```text
+ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1
+  -> bucket-build
+       + SourceMod/HL2SDK
+       + static libarchive/zstd/zlib
+       + static libcurl/OpenSSL
+       + 32-bit OpenDAL
+```
+
+LLVM/Clang 23, CMake, Ninja, ccache, 32-bit multilib, sanitizer runtimes, z3
+and qemu come from the base; this repository does not reinstall them. The local
+image only adds the dependency/SDK layers.
+
+```bash
+bash scripts/build-image.sh
+# optional: BASE_IMAGE=... for a local toolchain test
+```
+
+Release packaging uses Clang 23 from the standard image. Clang 22 is retired
+for this project; host builds still need `clang++-strict`.
+
+```bash
+cmake -S . -B build -G Ninja -DTEMPLATE_BUILD_EXTENSION=OFF
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+Explicit toolchain selection still works and is required to pin a different
+compiler:
+
 ```bash
 cmake -S . -B build -G Ninja \
   -DTEMPLATE_BUILD_EXTENSION=OFF \
   -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/clang-strict.cmake
-cmake --build build
-ctest --test-dir build --output-on-failure
 ```
 
 ## Extension (Linux 32-bit)
@@ -18,6 +67,9 @@ Requirements:
 - 32-bit multilib;
 - SourceMod 1.12 headers (`SM_SDK_DIR`);
 - HL2SDK-L4D2 (`HL2SDK_DIR`);
+- static 32-bit libarchive/zstd/zlib under `BUCKET_ARCHIVE_ROOT`
+  (`/opt/archive-deps` in the build image; see
+  [ARCHIVE-STACK.md](ARCHIVE-STACK.md));
 - `libopendal_c.so` built for 32-bit Linux (see
   `scripts/build-opendal-lib.sh`).
 
@@ -57,6 +109,21 @@ dist/SHA256SUMS
 
 `*.smx` is intentionally **not** tracked in git; it is produced by the package
 script/CI from `plugins/bucket_sync.sp`.
+
+## Rebuild the build image
+
+`scripts/build-image.sh` rebuilds `containers/build/Containerfile` with a
+persistent host cache:
+
+```bash
+bash scripts/build-image.sh
+```
+
+The wrapper keeps apt archives, the OpenDAL tarball, cargo registry and cargo
+target under `~/.cache/bucket-sync-build`; the Containerfile additionally keeps
+the pinned archive/curl tarballs in a BuildKit cache mount
+(`/download-cache`). The image fetches SourceMod/HL2SDK from the pinned GitHub
+commits exactly like CI; there is no prepared-SDK shortcut.
 
 ## CI
 

@@ -1,0 +1,102 @@
+# bucket_sync.toml —— 生产配置（TOML；项目不读 YAML）
+# 显式值 > 环境变量 > 默认值；${ENV} 由扩展展开。
+#
+# 凭据不要写死：在 srcds 启动环境里设置
+#   BUCKET_ACCESS_KEY / BUCKET_SECRET_KEY / STEAM_API_KEY
+# 如果使用解析代理，代理自己的上游 key 由代理持有，不要下发到这里。
+
+[sync]
+# srcds 运行根目录（srcds_linux 所在目录），不是 left4dead2/
+map = "left4dead2/addons/sync_map.toml"
+key_encoding = "raw"
+filename_encoding = "url"
+threads = 4
+chunk_size = 8388608
+buffer_chunks = 8
+idle_seconds = 120
+# auto: .tar.zst/.zst 边下边解；.gz/.tar.gz 下载后解；zip 不自动解
+extract = "auto"
+# 解压到 dest/<归档名>/；默认 false，保持直接解到 dest/
+extract_into_subdir = false
+# 解压生产者/消费者队列下限（字节；运行时至少 2*chunk_size）
+archive_queue_bytes = 4194304
+# 传输策略：ranged（分片/可续传）| direct（OpenDAL 真流式，默认）
+#
+# 速度：大归档、高延迟或单连接带宽受限时，direct 通常远快于 ranged。
+#   ranged 每片一次 range 请求，再按偏移重组；direct 只开一个 OpenDAL
+#   BlockingReader，顺序把字节交给 ArchiveSink/libarchive，应用层不切分片、
+#   不重组、不维护分片 digest/durable 状态，少大量请求/握手/调度开销。
+# 进度保障：ranged 把每个已完成分片的 digest/durable 落盘，失败后只补未完成
+#   分片，进度可续；direct 没有 .part 和断点，只有运行中的实时进度，失败或
+#   取消后从 0 重来，不保证已完成字节。
+# 范围：direct 只用于 extract=stream 的对象存储归档；普通文件和 after 模式
+#   仍走 ranged。gamemaps/Steam URL 解析不受影响。
+# 代价：direct 无断点，失败/取消从 0 重来；OpenDAL 无 reader 或
+#   不支持时显式失败，不静默回退到 ranged。
+# 建议：tar.zst 归档、网络稳定时默认用 direct；需要断点续传/进度保障时选
+#   ranged（默认）。
+transport = "direct"
+verify_sha256 = true
+retries = 6
+retry_backoff_ms = 500
+retry_backoff_max_ms = 30000
+retry_budget_seconds = 180
+consecutive_failures = 8
+slow_chunk_ms = 30000
+stall_seconds = 120
+
+[storage]
+type = "s3"
+endpoint = "https://<account>.r2.cloudflarestorage.com"
+region = "auto"
+bucket = "example"
+path_style = true
+timeout_seconds = 120
+io_timeout_seconds = 60
+access_key = "${BUCKET_ACCESS_KEY}"
+secret_key = "${BUCKET_SECRET_KEY}"
+
+# ── Steam 解析 ───────────────────────────────────────────────────────────
+# details_api:
+#   legacy                = 旧 GetPublishedFileDetails；看不到 children/必须物品
+#   publishedfileservice  = IPublishedFileService/GetDetails + includechildren
+#                           必须物品（7 个包那种）只有这个模式能探测到
+#
+# api_fallbacks 的每一项必须是 Steam Web API 的 base URL，例如
+#   https://steam-api-proxy.example.workers.dev
+# 不能写完整端点（如 .../api/details/file），也不能直接写
+# steamworkshopdownloader.io 的详情接口——它的请求/响应格式不兼容。
+#
+# failover_after 只统计可重试失败（超时/重置/429/5xx）；401/403/404 不切换。
+# 备用代理必须自己持有上游 Steam key；客户端 key 只发给 api_base。
+
+[remote.steam]
+api_base = "https://api.steampowered.com"
+details_api = "publishedfileservice"
+# 官方 key 可选：没有 key 时官方请求失败，随后走 degraded_fallback。
+# 如果设置了 BUCKET_STEAM_API_KEY 也可以取消注释。
+# api_key = "${STEAM_API_KEY}"
+# 官方/兼容代理全部失败后，显式降级到第三方详情通道（不需要 key）。
+# 只用于解析；file_url 仍直连 CDN。第三方无 SLA。
+degraded_fallback = "steamworkshopdownloader"
+# swd_endpoint = "https://steamworkshopdownloader.io/api/details/file"
+
+# 如果完全没有官方 key，也可以直接只用降级通道：
+# details_api = "steamworkshopdownloader"
+# 此时不需要 api_key / api_fallbacks。
+
+# 有自建 Steam API 兼容代理时再启用；填 base，不要填完整 API 路径。
+# api_fallbacks = ["https://steam-api-proxy.example.workers.dev"]
+# failover_after = 2
+
+# 如果官方 API 不可达、且代理自己注入 key，可改为代理主用：
+# api_base = "https://steam-api-proxy.example.workers.dev"
+# api_key 留空（或删掉），api_fallbacks 留空，failover_after = 0
+
+# ── gamemaps（可选）─────────────────────────────────────────────────────
+# 目前详情页的下载是 POST 表单，guest 拿到的 signed token 可能 404；
+# 没有登录态/浏览器 Cloudflare 会话时不要依赖它。
+# [remote.gamemaps]
+# base_url = "https://www.gamemaps.com"
+# username = "${GAMEMAPS_USER}"
+# password = "${GAMEMAPS_PASS}"
