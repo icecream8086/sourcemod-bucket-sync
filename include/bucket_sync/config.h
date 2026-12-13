@@ -1,11 +1,11 @@
 #pragma once
 
-#include <cstdint>
+#include "bucket_sync/config/model.h"
+
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace bucket_sync
 {
@@ -17,56 +17,6 @@ struct ConfigError
     int column = 0;
 
     [[nodiscard]] std::string Format() const;
-};
-
-struct StorageConfig
-{
-    std::string type = "s3";
-    std::string endpoint;
-    std::string region;
-    std::string bucket;
-    bool path_style = false;
-    std::optional<std::string> access_key;
-    std::optional<std::string> secret_key;
-    std::uint64_t timeout_seconds = 120;    // whole operation
-    std::uint64_t io_timeout_seconds = 60;  // per IO/request
-};
-
-struct SyncOptions
-{
-    // Filled by the SourceMod host from Path_Game's parent (srcds directory).
-    // Never read from the TOML config.
-    std::filesystem::path root;
-    std::filesystem::path state_path; // runtime-only idempotency manifest
-    std::filesystem::path map = "sync_map.toml";
-    std::string key_encoding = "raw";     // OpenDAL handles object-key escaping
-    std::string filename_encoding = "url"; // decode %XX in dest filenames
-    unsigned threads = 2;
-    std::uint64_t chunk_size = 8u * 1024u * 1024u;
-    unsigned buffer_chunks = 8; // fixed pool; total = chunk_size * buffer_chunks
-    unsigned idle_seconds = 120;
-    bool verify_sha256 = true;
-    unsigned retries = 3;
-    unsigned retry_backoff_ms = 1000;
-    unsigned slow_chunk_ms = 30000;  // slow object stores: log only, never abort
-    unsigned stall_seconds = 120;
-};
-
-struct SyncEntry
-{
-    std::string key;            // object key in the configured bucket
-    std::filesystem::path dest; // relative to SyncOptions::root
-    std::optional<std::string> sha256;
-    bool sync = true;           // false = keep the entry but skip it
-    bool renamed = false;       // dest basename differs from key basename
-
-};
-
-struct SyncConfig
-{
-    SyncOptions options;
-    StorageConfig storage;
-    std::vector<SyncEntry> files;
 };
 
 // Loads the main config (TOML) and the sync map it points at. Environment
@@ -84,7 +34,8 @@ struct SyncConfig
 [[nodiscard]] std::optional<std::vector<SyncEntry>> LoadSyncMap(
     const std::filesystem::path &path, ConfigError &error,
     std::string_view key_encoding = "raw",
-    std::string_view filename_encoding = "url");
+    std::string_view filename_encoding = "url",
+    ExtractMode default_extract = ExtractMode::Auto);
 
 // Single-pass ${VAR} expansion. Missing variables are an error.
 [[nodiscard]] std::optional<std::string> ExpandEnvironment(std::string_view input,
