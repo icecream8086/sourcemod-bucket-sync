@@ -25,14 +25,14 @@ chmod -R a+rwX "$work"
 
 echo "== building builder image"
 $podman_cmd build --network host \
-    -t localhost/opendal-c-builder:1.91-multilib \
+    -t opendal-c-builder:1.91-multilib \
     -f "$here/containers/opendal-c-builder.Containerfile" "$here"
 
 echo "== building libopendal_c.so (i686)"
 $podman_cmd run --rm --network host \
     -v "$work:/work" \
     -w /work \
-    localhost/opendal-c-builder:1.91-multilib \
+    opendal-c-builder:1.91-multilib \
     bash -c '
         set -e
         export PATH=/usr/local/cargo/bin:$PATH

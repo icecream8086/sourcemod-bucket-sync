@@ -13,9 +13,35 @@ threads = 2
 chunk_size = 8388608
 buffer_chunks = 8
 idle_seconds = 120
+# 归档解压：auto | none | stream | after（条目可单独覆盖）
+# auto: .tar.zst/.zst 边下边解；.gz/.tar.gz 下载后解；zip 不自动解
+extract = "auto"
+# 解压到 dest/<归档名>/，默认 false 直接解到 dest/
+extract_into_subdir = false
+# 解压生产者/消费者队列下限（字节；运行时至少 2*chunk_size）
+archive_queue_bytes = 4194304
+# 传输策略：ranged（分片/可续传）| direct（OpenDAL 真流式，默认）
+#
+# 速度：大归档、高延迟或单连接带宽受限时，direct 通常远快于 ranged。
+#   ranged 每片一次 range 请求，再按偏移重组；direct 只开一个 OpenDAL
+#   BlockingReader，顺序把字节交给 ArchiveSink/libarchive，应用层不切分片、
+#   不重组、不维护分片 digest/durable 状态，少大量请求/握手/调度开销。
+# 进度保障：ranged 把每个已完成分片的 digest/durable 落盘，失败后只补未完成
+#   分片，进度可续；direct 没有 .part 和断点，只有运行中的实时进度，失败或
+#   取消后从 0 重来，不保证已完成字节。
+# 范围：direct 只用于 extract=stream 的对象存储归档；普通文件和 after 模式
+#   仍走 ranged。gamemaps/Steam URL 解析不受影响。
+# 代价：direct 无断点，失败/取消从 0 重来；OpenDAL 无 reader 或
+#   不支持时显式失败，不静默回退到 ranged。
+# 建议：tar.zst 归档、网络稳定时默认用 direct；需要断点续传/进度保障时选
+#   ranged（默认）。
+transport = "direct"
 verify_sha256 = true
-retries = 3
-retry_backoff_ms = 1000
+retries = 6
+retry_backoff_ms = 500
+retry_backoff_max_ms = 30000
+retry_budget_seconds = 180
+consecutive_failures = 8
 slow_chunk_ms = 30000
 stall_seconds = 120
 
@@ -26,7 +52,29 @@ endpoint = "https://s3.example.com"
 region = "us-east-1"
 bucket = "l4d2-assets"
 path_style = true
-timeout_seconds = 120
-io_timeout_seconds = 60
+timeout_seconds = 30
+io_timeout_seconds = 30
 access_key = "${BUCKET_ACCESS_KEY}"
 secret_key = "${BUCKET_SECRET_KEY}"
+
+# ── 远程来源（gamemaps / Steam 创意工坊）────────────────────────────────
+# 只影响 sync_map.toml 的 url 条目。账号只写在这里或环境变量；插件不读取、
+# 不打印、不缓存这些字段，也没有任何登录命令。
+# remote_anonymous = true          # false = 必须使用配置的账号/API key
+#
+# [remote]
+# user_agent = "bucket-sync/1.0"
+#
+# [remote.steam]
+# api_base = "https://api.steampowered.com"
+# details_api = "legacy"           # publishedfileservice 可返回必须物品
+# degraded_fallback = "steamworkshopdownloader"  # 第三方详情降级通道
+# swd_endpoint = "https://steamworkshopdownloader.io/api/details/file"
+# api_fallbacks = ["https://steam-api-proxy.example.workers.dev"]
+# failover_after = 3              # 0 = 关闭；连续 N 次可重试失败后切备用
+# api_key = "${STEAM_API_KEY}"     # 公开 Web API 可省略
+#
+# [remote.gamemaps]
+# base_url = "https://www.gamemaps.com"
+# username = "${GAMEMAPS_USER}"
+# password = "${GAMEMAPS_PASS}"
