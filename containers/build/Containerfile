@@ -255,9 +255,11 @@ RUN --mount=type=cache,target=/download-cache,sharing=shared \
         test -f "/opt/http-deps/lib/${lib}.a"; \
         obj=$(ar t "/opt/http-deps/lib/${lib}.a" | head -1); \
         ( cd /tmp && ar x "/opt/http-deps/lib/${lib}.a" "$obj" \
-            && file "$obj" | grep 'ELF 32-bit.*Intel 80386' >/dev/null \
+            && file "$obj" > /tmp/file-type.out \
+            && grep 'ELF 32-bit.*Intel 80386' /tmp/file-type.out >/dev/null \
             && rm -f "$obj" ); \
-        readelf -h "/opt/http-deps/lib/${lib}.a" | grep 'Machine:.*Intel 80386' >/dev/null; \
+        readelf -h "/opt/http-deps/lib/${lib}.a" > /tmp/readelf.out; \
+        grep 'Machine:.*Intel 80386' /tmp/readelf.out >/dev/null; \
     done; \
     printf '%s\n' \
         '#include <curl/curl.h>' \
