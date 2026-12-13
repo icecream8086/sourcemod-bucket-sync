@@ -97,7 +97,7 @@ jobs:
         id: image
         shell: bash
         run: |
-          tag=$(sha256sum containers/build/Containerfile scripts/clang-strict.sh \
+          tag=$(sha256sum containers/build/Containerfile scripts/apt-fast.sh scripts/clang-strict.sh \
                 | sha256sum | cut -c1-16)
           echo "ref=ghcr.io/icecream8086/sourcemod-bucket-sync-build:$tag" >> "$GITHUB_OUTPUT"
 
