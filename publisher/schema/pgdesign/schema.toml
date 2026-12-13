@@ -1,0 +1,492 @@
+format_version = 1
+
+# pgdesign source of truth for the publisher workspace database.
+# Logical model (PostgreSQL types). Strict relational scope: no EAV, no JSON
+# escape hatches, no log tables, no plugin metadata, no settings table.
+# Config lives in TOML (config.toml / ui.toml); logs go to the logging
+# framework; plugin metadata lives under data_dir/plugins/.
+
+[meta]
+version = 17
+schema = "main"
+
+# ---------------------------------------------------------------------------
+# Semantic types
+# ---------------------------------------------------------------------------
+
+[types.short_text]
+kind = "scalar"
+base_type = "text"
+check = "length(trim(VALUE)) >= 1"
+comment = "Non-empty single-line text"
+
+[types.long_text]
+kind = "scalar"
+base_type = "text"
+comment = "Multi-line text (paths)"
+
+[types.epoch_ms]
+kind = "scalar"
+base_type = "integer"
+check = "VALUE >= 0"
+comment = "UTC epoch milliseconds"
+
+[types.counter]
+kind = "scalar"
+base_type = "integer"
+check = "VALUE >= 0"
+comment = "Non-negative counter or version number"
+
+[types.byte_size]
+kind = "scalar"
+base_type = "bigint"
+check = "VALUE >= 0"
+comment = "Size in bytes"
+
+[types.part_no]
+kind = "scalar"
+base_type = "integer"
+check = "VALUE BETWEEN 1 AND 10000"
+comment = "S3 multipart part number (1-based)"
+
+[types.ref_id]
+kind = "scalar"
+base_type = "bigint"
+check = "VALUE > 0"
+comment = "Foreign key to an identity column"
+
+[types.sha256_hex]
+kind = "scalar"
+base_type = "text"
+check = "length(VALUE) = 64 AND VALUE = lower(VALUE)"
+comment = "Lowercase hex SHA-256 (full object, never composite)"
+
+[types.flag]
+kind = "scalar"
+base_type = "boolean"
+comment = "Boolean stored as 0/1 in SQLite"
+
+[types.entry_origin]
+kind = "enum"
+values = ["manual", "import"]
+comment = "How the entry entered the workspace"
+
+[types.entry_status]
+kind = "enum"
+values = ["draft", "uploaded", "failed", "disabled"]
+comment = "Entry publication state (not the upload job state)"
+
+[types.checksum_level]
+kind = "enum"
+values = ["none", "full_object", "composite", "local_only"]
+comment = "What kind of integrity evidence the remote object has"
+
+[types.object_state]
+kind = "enum"
+values = ["unknown", "pending", "uploaded", "failed", "corrupt"]
+comment = "Upload state of the cached object record"
+
+[types.object_drift]
+kind = "enum"
+values = ["unknown", "clean", "remote-missing", "remote-drift"]
+comment = "Result of an explicit remote refresh"
+
+[types.session_state]
+kind = "enum"
+values = ["pending", "uploading", "completing", "completed", "aborted", "expired"]
+comment = "Multipart upload session lifecycle"
+
+[types.part_state]
+kind = "enum"
+values = ["planned", "uploading", "uploaded", "failed", "unknown"]
+comment = "Per-part upload state"
+
+# ---------------------------------------------------------------------------
+# Tables
+# ---------------------------------------------------------------------------
+
+[tables.profiles]
+comment = "Bucket identity and routing; no secrets, no probe cache"
+pk = ["id"]
+
+[tables.profiles.columns.id]
+type = "auto_id"
+
+[tables.profiles.columns.name]
+type = "short_text"
+
+[tables.profiles.columns.endpoint]
+type = "short_text"
+
+[tables.profiles.columns.region]
+type = "short_text"
+
+[tables.profiles.columns.bucket]
+type = "short_text"
+
+[tables.profiles.columns.path_style]
+type = "flag"
+
+[tables.profiles.columns.revision]
+type = "counter"
+
+[tables.profiles.columns.created_at]
+type = "epoch_ms"
+
+[tables.profiles.columns.updated_at]
+type = "epoch_ms"
+
+[tables.profiles.unique.uq_profiles_identity]
+columns = ["endpoint", "bucket", "region", "path_style"]
+
+[tables.profiles.checks.chk_profiles_name]
+expr = "length(trim(name)) <= 64"
+
+[tables.profiles.checks.chk_profiles_bucket]
+expr = "bucket NOT LIKE '%/%'"
+
+[tables.profiles.checks.chk_profiles_revision]
+expr = "revision >= 1"
+
+[[tables.profiles.dependencies]]
+determinant = ["id"]
+dependent = [
+  "name", "endpoint", "region", "bucket", "path_style", "revision", "created_at",
+  "updated_at",
+]
+
+[[tables.profiles.dependencies]]
+determinant = ["endpoint", "bucket", "region", "path_style"]
+dependent = ["id"]
+
+[tables.profile_capabilities]
+comment = "Last probe result per profile; one row per profile, replaced in place"
+pk = ["profile_id"]
+
+[tables.profile_capabilities.columns.profile_id]
+type = "ref_id"
+
+[tables.profile_capabilities.columns.probe_version]
+type = "counter"
+
+[tables.profile_capabilities.columns.probed_at]
+type = "epoch_ms"
+
+[tables.profile_capabilities.columns.s3_standard]
+type = "flag"
+
+[tables.profile_capabilities.columns.sha256_single_put]
+type = "flag"
+
+[tables.profile_capabilities.columns.sha256_multipart_part]
+type = "flag"
+
+[tables.profile_capabilities.columns.multipart]
+type = "flag"
+
+[tables.profile_capabilities.columns.revision]
+type = "counter"
+
+[tables.profile_capabilities.fks.fk_profile_capabilities_profile]
+columns = ["profile_id"]
+ref_table = "profiles"
+ref_columns = ["id"]
+on_delete = "CASCADE"
+
+[[tables.profile_capabilities.dependencies]]
+determinant = ["profile_id"]
+dependent = [
+  "probe_version", "probed_at", "s3_standard", "sha256_single_put",
+  "sha256_multipart_part", "multipart", "revision",
+]
+
+[tables.profile_capabilities.checks.chk_profile_capabilities_revision]
+expr = "revision >= 1"
+
+[tables.profile_capability_degraded]
+comment = "Degraded capability codes for a profile; a repeating group in child rows"
+pk = ["profile_id", "code"]
+
+[tables.profile_capability_degraded.columns.profile_id]
+type = "ref_id"
+
+[tables.profile_capability_degraded.columns.code]
+type = "short_text"
+
+[tables.profile_capability_degraded.fks.fk_profile_capability_degraded_profile]
+columns = ["profile_id"]
+ref_table = "profiles"
+ref_columns = ["id"]
+on_delete = "CASCADE"
+
+[tables.profile_capability_degraded.indexes.idx_profile_capability_degraded_profile]
+columns = ["profile_id"]
+
+[tables.entries]
+comment = "Map entries (sync_map.toml rows plus publication state); no error blobs"
+pk = ["id"]
+
+[tables.entries.columns.id]
+type = "auto_id"
+
+[tables.entries.columns.profile_id]
+type = "ref_id"
+
+[tables.entries.columns.key]
+type = "short_text"
+
+[tables.entries.columns.dest]
+type = "short_text"
+nullable = true
+
+[tables.entries.columns.sync]
+type = "flag"
+
+[tables.entries.columns.sha256]
+type = "sha256_hex"
+nullable = true
+
+[tables.entries.columns.local_path]
+type = "long_text"
+nullable = true
+
+[tables.entries.columns.size]
+type = "byte_size"
+nullable = true
+
+[tables.entries.columns.origin]
+type = "entry_origin"
+
+[tables.entries.columns.status]
+type = "entry_status"
+
+[tables.entries.columns.revision]
+type = "counter"
+
+[tables.entries.columns.needs_reexport]
+type = "flag"
+
+[tables.entries.columns.created_at]
+type = "epoch_ms"
+
+[tables.entries.columns.updated_at]
+type = "epoch_ms"
+
+[tables.entries.fks.fk_entries_profile]
+columns = ["profile_id"]
+ref_table = "profiles"
+ref_columns = ["id"]
+on_delete = "CASCADE"
+
+[tables.entries.indexes.idx_entries_profile_status]
+columns = ["profile_id", "status", "sync"]
+
+[tables.entries.indexes.idx_entries_profile_key]
+columns = ["profile_id", "key"]
+
+[tables.entries.indexes.idx_entries_profile_dest]
+columns = ["profile_id", "dest"]
+
+[tables.entries.checks.chk_entries_key]
+expr = "key NOT LIKE '%://%'"
+
+[[tables.entries.dependencies]]
+determinant = ["id"]
+dependent = [
+  "profile_id", "key", "dest", "sync", "sha256", "local_path", "size",
+  "origin", "status", "revision", "needs_reexport", "created_at", "updated_at",
+]
+
+[tables.objects]
+comment = "Remote object cache keyed by (profile, key); never the authority for content"
+pk = ["profile_id", "key"]
+
+[tables.objects.columns.profile_id]
+type = "ref_id"
+
+[tables.objects.columns.key]
+type = "short_text"
+
+[tables.objects.columns.size]
+type = "byte_size"
+nullable = true
+
+[tables.objects.columns.etag]
+type = "short_text"
+nullable = true
+
+[tables.objects.columns.checksum_sha256]
+type = "sha256_hex"
+nullable = true
+
+[tables.objects.columns.checksum_level]
+type = "checksum_level"
+
+[tables.objects.columns.last_modified]
+type = "epoch_ms"
+nullable = true
+
+[tables.objects.columns.last_seen_at]
+type = "epoch_ms"
+
+[tables.objects.columns.state]
+type = "object_state"
+
+[tables.objects.columns.drift]
+type = "object_drift"
+
+[tables.objects.columns.revision]
+type = "counter"
+
+[tables.objects.fks.fk_objects_profile]
+columns = ["profile_id"]
+ref_table = "profiles"
+ref_columns = ["id"]
+on_delete = "CASCADE"
+
+[[tables.objects.dependencies]]
+determinant = ["profile_id", "key"]
+dependent = [
+  "size", "etag", "checksum_sha256", "checksum_level", "last_modified",
+  "last_seen_at", "state", "drift", "revision",
+]
+
+[tables.objects.checks.chk_objects_revision]
+expr = "revision >= 1"
+
+[tables.upload_sessions]
+comment = "Resumable multipart upload journal"
+pk = ["id"]
+
+[tables.upload_sessions.columns.id]
+type = "auto_id"
+
+[tables.upload_sessions.columns.profile_id]
+type = "ref_id"
+
+[tables.upload_sessions.columns.key]
+type = "short_text"
+
+[tables.upload_sessions.columns.size]
+type = "byte_size"
+
+[tables.upload_sessions.columns.sha256]
+type = "sha256_hex"
+
+[tables.upload_sessions.columns.upload_id]
+type = "short_text"
+
+[tables.upload_sessions.columns.part_size]
+type = "byte_size"
+
+[tables.upload_sessions.columns.state]
+type = "session_state"
+
+[tables.upload_sessions.columns.attempts]
+type = "counter"
+
+[tables.upload_sessions.columns.revision]
+type = "counter"
+
+[tables.upload_sessions.columns.created_at]
+type = "epoch_ms"
+
+[tables.upload_sessions.columns.updated_at]
+type = "epoch_ms"
+
+[tables.upload_sessions.fks.fk_upload_sessions_profile]
+columns = ["profile_id"]
+ref_table = "profiles"
+ref_columns = ["id"]
+on_delete = "CASCADE"
+
+[tables.upload_sessions.indexes.ux_upload_sessions_resumable]
+columns = ["profile_id", "key", "sha256"]
+unique = true
+where = "state IN ('pending', 'uploading', 'completing')"
+
+[tables.upload_sessions.indexes.idx_upload_sessions_profile_state]
+columns = ["profile_id", "state"]
+
+[tables.upload_sessions.indexes.ux_upload_sessions_upload_id]
+columns = ["upload_id"]
+unique = true
+
+[[tables.upload_sessions.dependencies]]
+determinant = ["id"]
+dependent = [
+  "profile_id", "key", "size", "sha256", "upload_id", "part_size", "state",
+  "attempts", "revision", "created_at", "updated_at",
+]
+
+[tables.upload_sessions.checks.chk_upload_sessions_revision]
+expr = "revision >= 1"
+
+[[tables.upload_sessions.dependencies]]
+determinant = ["upload_id"]
+dependent = ["id"]
+
+[tables.upload_parts]
+comment = "Per-part journal; rows are reconciled with S3 ListParts on resume"
+pk = ["session_id", "part_number"]
+
+[tables.upload_parts.columns.session_id]
+type = "ref_id"
+
+[tables.upload_parts.columns.part_number]
+type = "part_no"
+
+[tables.upload_parts.columns.etag]
+type = "short_text"
+
+[tables.upload_parts.columns.checksum_sha256]
+type = "sha256_hex"
+nullable = true
+
+[tables.upload_parts.columns.size]
+type = "byte_size"
+
+[tables.upload_parts.columns.state]
+type = "part_state"
+
+[tables.upload_parts.columns.revision]
+type = "counter"
+
+[tables.upload_parts.columns.updated_at]
+type = "epoch_ms"
+
+[tables.upload_parts.fks.fk_upload_parts_session]
+columns = ["session_id"]
+ref_table = "upload_sessions"
+ref_columns = ["id"]
+on_delete = "CASCADE"
+
+[tables.upload_parts.checks.chk_upload_parts_etag]
+expr = "state <> 'uploaded' OR etag <> ''"
+
+[tables.upload_parts.checks.chk_upload_parts_revision]
+expr = "revision >= 1"
+
+[[tables.upload_parts.dependencies]]
+determinant = ["session_id", "part_number"]
+dependent = ["etag", "checksum_sha256", "size", "state", "revision", "updated_at"]
+
+[tables.schema_migrations]
+comment = "Applied schema versions; checksum detects hand-edited DDL"
+pk = ["version"]
+
+[tables.schema_migrations.columns.version]
+type = "counter"
+
+[tables.schema_migrations.columns.applied_at]
+type = "epoch_ms"
+
+[tables.schema_migrations.columns.app_version]
+type = "short_text"
+
+[tables.schema_migrations.columns.checksum]
+type = "short_text"
+
+[[tables.schema_migrations.dependencies]]
+determinant = ["version"]
+dependent = ["applied_at", "app_version", "checksum"]

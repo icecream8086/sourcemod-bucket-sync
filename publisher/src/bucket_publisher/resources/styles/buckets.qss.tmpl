@@ -1,0 +1,346 @@
+/* Buckets (Sources) sheet -- field-operations look.
+ *
+ * Concatenated after resources/style.qss.tmpl by ui/theme/qss.py.  Every
+ * selector is scoped to this page's object names (#buckets... / #profiles...);
+ * shared controls stay in the base template.  Tokens only: no hex literals, no
+ * calc(), no animations, no rounded corners (radius is 0 by design).
+ */
+
+/* ---------- sheet body + section heads ---------- */
+QWidget#bucketsBody {
+    background: transparent;
+}
+
+QLabel#bucketsHeroTitle,
+QLabel#bucketsProfilesTitle {
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    font-weight: bold;
+    padding: 0 0 1px 0;
+}
+
+QFrame#bucketsHeroRule,
+QFrame#bucketsProfilesRule {
+    background: $rule;
+    border: none;
+}
+
+QLabel#bucketsHeroMeta,
+QLabel#bucketsProfilesMeta {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+/* ---------- active-bucket hero card ---------- */
+QFrame#bucketsHero {
+    background: $paper_raised;
+    border: 1px solid $ink;
+    border-left: 4px solid $lime;
+}
+
+QFrame#bucketsHero[state="empty"] {
+    background: $paper_sunk;
+    border-left: 4px solid $rule_strong;
+}
+
+QLabel#bucketsHeroPlate {
+    background: $lime;
+    border: 1px solid $ink;
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_body}px;
+    font-weight: bold;
+}
+
+QFrame#bucketsHero[state="empty"] QLabel#bucketsHeroPlate {
+    background: $paper_raised;
+    border: 1px solid $rule_strong;
+    color: $ink_3;
+}
+
+QLabel#bucketsHeroName {
+    color: $ink;
+    font-family: "$font_ui";
+    font-size: ${fs_h2}px;
+    font-weight: bold;
+}
+
+QFrame#bucketsHero[state="empty"] QLabel#bucketsHeroName {
+    color: $ink_3;
+}
+
+/* Lime stamp: the one filled accent of the sheet.  ``$status_bg`` is the only
+ * token that stays near-black in every theme, so the dark ink on lime keeps its
+ * contrast in Default, Dark and Eye-care alike. */
+QLabel#bucketsHeroPill {
+    background: $lime;
+    border: 1px solid $ink;
+    color: $status_bg;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    font-weight: bold;
+    padding: 2px 8px;
+}
+
+QLabel#bucketsHeroHint {
+    color: $signal_dark;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QFrame#bucketsHeroFields {
+    background: transparent;
+    border: none;
+}
+
+QFrame#bucketsHeroFieldRule {
+    background: $rule;
+    border: none;
+}
+
+QLabel#bucketsHeroFieldKey {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#bucketsHeroFieldValue {
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_data}px;
+}
+
+QFrame#bucketsHero[state="empty"] QLabel#bucketsHeroFieldValue {
+    color: $ink_3;
+}
+
+/* ---------- compact action bar ---------- */
+QWidget#bucketsActions {
+    background: transparent;
+}
+
+QPushButton#profilesAddButton {
+    background: $signal;
+    border: 1px solid $signal_dark;
+    color: $paper_raised;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    font-weight: bold;
+    padding: 7px 16px;
+}
+
+QPushButton#profilesAddButton:hover {
+    background: $signal_dark;
+    border-color: $ink;
+}
+
+QPushButton#profilesAddButton:pressed {
+    background: $ink;
+    border-color: $ink;
+}
+
+QPushButton#profilesEditButton,
+QPushButton#profilesDeleteButton,
+QPushButton#profilesActivateButton {
+    background: $paper_raised;
+    border: 1px solid $ink;
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    padding: 7px 14px;
+}
+
+QPushButton#profilesEditButton:hover,
+QPushButton#profilesDeleteButton:hover {
+    background: $paper_sunk;
+    border-color: $signal;
+    color: $signal_dark;
+}
+
+QPushButton#profilesActivateButton:hover {
+    background: $lime;
+    border-color: $ink;
+    color: $ink;
+}
+
+QPushButton#profilesEditButton:disabled,
+QPushButton#profilesDeleteButton:disabled,
+QPushButton#profilesActivateButton:disabled {
+    background: $paper_sunk;
+    border-color: $rule;
+    color: $ink_4;
+}
+
+/* ---------- profile ledger ---------- */
+QTableWidget#profilesTable {
+    background: $paper_raised;
+    alternate-background-color: $paper_sunk;
+    border: 1px solid $ink;
+    gridline-color: $rule;
+    selection-background-color: $signal;
+    selection-color: $paper_raised;
+    font-family: "$font_mono";
+    font-size: ${fs_small}px;
+}
+
+QTableWidget#profilesTable::item {
+    border: none;
+    padding: 4px 8px;
+}
+
+QTableWidget#profilesTable::item:selected {
+    background: $signal;
+    color: $paper_raised;
+}
+
+#profilesTable QHeaderView::section {
+    background: $paper_sunk;
+    border: none;
+    border-bottom: 1px solid $ink;
+    border-right: 1px solid $rule;
+    color: $ink_2;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    font-weight: bold;
+    padding: 6px 8px;
+}
+
+#profilesTable QTableCornerButton::section {
+    background: $paper_sunk;
+    border: none;
+}
+
+/* ---------- empty state + issue strip ---------- */
+QFrame#profilesEmpty {
+    background: $paper_sunk;
+    border: 1px dashed $rule_strong;
+}
+
+QLabel#profilesEmptyIndex {
+    color: $signal;
+    font-family: "$font_mono";
+    font-size: ${fs_h2}px;
+    font-weight: bold;
+}
+
+QLabel#profilesEmptyBody {
+    color: $ink_2;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QFrame#profilesMessageBar {
+    background: $paper_sunk;
+    border: 1px solid $rule_strong;
+    border-left: 4px solid $signal;
+}
+
+QLabel#profilesMessage {
+    color: $signal_dark;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+/* ---------- profile dialog (field-sheet form) ---------- */
+QDialog#profilesDialog {
+    background: $paper;
+    border: 1px solid $ink;
+}
+
+QLabel#profilesDialogTitle {
+    color: $ink;
+    font-family: "$font_ui";
+    font-size: ${fs_h2}px;
+    font-weight: bold;
+}
+
+QFrame#profilesDialogRule {
+    background: $rule;
+    border: none;
+}
+
+QWidget#profilesDialogField {
+    background: transparent;
+}
+
+QLabel#profilesDialogName,
+QLabel#profilesDialogEndpoint,
+QLabel#profilesDialogBucket,
+QLabel#profilesDialogRegion,
+QLabel#profilesDialogPathStyleLabel {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QDialog#profilesDialog QLineEdit {
+    background: $paper_raised;
+    border: 1px solid $rule_strong;
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_data}px;
+    padding: 6px 8px;
+    selection-background-color: $signal;
+    selection-color: $paper_raised;
+}
+
+QDialog#profilesDialog QLineEdit:focus {
+    border-color: $signal;
+}
+
+QDialog#profilesDialog QCheckBox {
+    color: $ink_2;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    spacing: 6px;
+}
+
+QFrame#profilesDialogBanner {
+    background: $paper_sunk;
+    border: 1px solid $rule_strong;
+    border-left: 4px solid $signal;
+}
+
+QLabel#profilesDialogError {
+    color: $signal_dark;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QPushButton#profilesDialogSave {
+    background: $signal;
+    border: 1px solid $signal_dark;
+    color: $paper_raised;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    font-weight: bold;
+    padding: 7px 18px;
+}
+
+QPushButton#profilesDialogSave:hover {
+    background: $signal_dark;
+    border-color: $ink;
+}
+
+QPushButton#profilesDialogSave:disabled {
+    background: $paper_sunk;
+    border-color: $rule;
+    color: $ink_4;
+}
+
+QPushButton#profilesDialogCancel {
+    background: $paper_raised;
+    border: 1px solid $ink;
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    padding: 7px 16px;
+}
+
+QPushButton#profilesDialogCancel:hover {
+    background: $paper_sunk;
+    border-color: $signal;
+    color: $signal_dark;
+}

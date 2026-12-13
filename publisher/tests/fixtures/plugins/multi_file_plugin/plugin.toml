@@ -1,0 +1,12 @@
+[plugin]
+id = "com.example.multi"
+name = "Multi File Plugin"
+version = "1.0.0"
+api_version = 1
+min_app_version = "0.1.0"
+entry = "entry:plugin"
+capabilities = ["validator"]
+permissions = []
+locales = ["zh-CN", "en-US"]
+priority = 5
+description = "Fixture plugin for the plugin-host contract tests."

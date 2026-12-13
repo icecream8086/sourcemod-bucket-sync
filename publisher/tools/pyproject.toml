@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gui-recon"
+version = "0.1.0"
+description = "Annotation-driven functional reconciliation: declarative CRUD/FSM modeling + Z3 proofs"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "gui-recon contributors" }]
+keywords = ["z3", "fsm", "crud", "static-analysis", "architecture"]
+dependencies = ["z3-solver>=4.12"]
+
+[project.scripts]
+gui-recon = "gui_recon.cli:main"
+
+[tool.setuptools]
+packages = ["gui_recon", "gui_recon.checks"]
+package-dir = { "" = "." }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

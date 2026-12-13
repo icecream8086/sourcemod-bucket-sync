@@ -1,0 +1,12 @@
+[plugin]
+id = "com.example.ok"
+name = "Duplicate Of Contract Test Plugin"
+version = "1.0.0"
+api_version = 1
+min_app_version = "0.1.0"
+entry = "plugin:plugin"
+capabilities = ["validator", "ui_action", "settings_section", "lifecycle"]
+permissions = []
+locales = ["zh-CN", "en-US"]
+priority = 10
+description = "Fixture plugin for the plugin-host contract tests."

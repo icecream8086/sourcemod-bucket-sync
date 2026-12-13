@@ -1,0 +1,1601 @@
+{
+  "overview": {
+    "animations": [
+      {
+        "name": "led-pulse",
+        "transition": null,
+        "playState": "running",
+        "duration": 3200,
+        "delay": 0,
+        "iterations": Infinity,
+        "easing": "linear",
+        "target": "led",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 0,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 35,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 70,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 105,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 140,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 0,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "kicker",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 40,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "view-title",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 80,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "view-sub",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 120,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "view-lede",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 100,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "view-actions",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 0,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "gauges",
+        "background": "none"
+      },
+      {
+        "name": "led-pulse",
+        "transition": null,
+        "playState": "running",
+        "duration": 3200,
+        "delay": 0,
+        "iterations": Infinity,
+        "easing": "linear",
+        "target": "led led--lg",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 45,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "section-head",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 90,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "quick-actions",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 135,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "section-head",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 180,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "overview-sources",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 225,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "footnote",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 270,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "split",
+        "background": "none"
+      },
+      {
+        "name": "led-pulse",
+        "transition": null,
+        "playState": "running",
+        "duration": 3200,
+        "delay": 0,
+        "iterations": Infinity,
+        "easing": "linear",
+        "target": "led led--sm",
+        "background": "none"
+      }
+    ],
+    "keyframes": [],
+    "transitions": [
+      {
+        "target": "BODY",
+        "property": "background-color, color",
+        "duration": "0.32s, 0.32s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "skip-link",
+        "property": "background-color, border-color, color",
+        "duration": "0.294s",
+        "easing": "ease"
+      },
+      {
+        "target": "bucket-chip",
+        "property": "border-color, background",
+        "duration": "0.16s, 0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "icon is-small",
+        "property": "color",
+        "duration": "0.294s",
+        "easing": "ease"
+      },
+      {
+        "target": "theme-btn",
+        "property": "background-color, border-color, color, box-shadow, transform",
+        "duration": "0.16s, 0.16s, 0.16s, 0.16s, 0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "SPAN",
+        "property": "width",
+        "duration": "0.32s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "main",
+        "property": "background-color",
+        "duration": "0.32s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": {},
+        "property": "transform",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "quick__btn",
+        "property": "background, box-shadow",
+        "duration": "0.16s, 0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "source-tile",
+        "property": "background",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "entry-search",
+        "property": "background-color, border-color, box-shadow, color",
+        "duration": "0.294s",
+        "easing": "ease"
+      },
+      {
+        "target": "TR",
+        "property": "background-color",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "row__actions",
+        "property": "opacity",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "task",
+        "property": "border-color",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      }
+    ]
+  },
+  "entries": {
+    "animations": [
+      {
+        "name": "led-pulse",
+        "transition": null,
+        "playState": "running",
+        "duration": 3200,
+        "delay": 0,
+        "iterations": Infinity,
+        "easing": "linear",
+        "target": "led",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 0,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 35,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 70,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 105,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 140,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 0,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "kicker",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 40,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "view-title",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 80,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "view-sub",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 120,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "view-lede",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 100,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "view-actions",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 0,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "gauges",
+        "background": "none"
+      },
+      {
+        "name": "led-pulse",
+        "transition": null,
+        "playState": "running",
+        "duration": 3200,
+        "delay": 0,
+        "iterations": Infinity,
+        "easing": "linear",
+        "target": "led led--lg",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 45,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "section-head",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 90,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "quick-actions",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 135,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "section-head",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 180,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "overview-sources",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 225,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "footnote",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 270,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "split",
+        "background": "none"
+      },
+      {
+        "name": "led-pulse",
+        "transition": null,
+        "playState": "running",
+        "duration": 3200,
+        "delay": 0,
+        "iterations": Infinity,
+        "easing": "linear",
+        "target": "led led--sm",
+        "background": "none"
+      }
+    ],
+    "keyframes": [],
+    "transitions": [
+      {
+        "target": "BODY",
+        "property": "background-color, color",
+        "duration": "0.32s, 0.32s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "skip-link",
+        "property": "background-color, border-color, color",
+        "duration": "0.294s",
+        "easing": "ease"
+      },
+      {
+        "target": "bucket-chip",
+        "property": "border-color, background",
+        "duration": "0.16s, 0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "icon is-small",
+        "property": "color",
+        "duration": "0.294s",
+        "easing": "ease"
+      },
+      {
+        "target": "theme-btn",
+        "property": "background-color, border-color, color, box-shadow, transform",
+        "duration": "0.16s, 0.16s, 0.16s, 0.16s, 0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "SPAN",
+        "property": "width",
+        "duration": "0.32s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "main",
+        "property": "background-color",
+        "duration": "0.32s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": {},
+        "property": "transform",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "quick__btn",
+        "property": "background, box-shadow",
+        "duration": "0.16s, 0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "source-tile",
+        "property": "background",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "entry-search",
+        "property": "background-color, border-color, box-shadow, color",
+        "duration": "0.294s",
+        "easing": "ease"
+      },
+      {
+        "target": "TR",
+        "property": "background-color",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "row__actions",
+        "property": "opacity",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "task",
+        "property": "border-color",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      }
+    ]
+  },
+  "upload": {
+    "animations": [
+      {
+        "name": "led-pulse",
+        "transition": null,
+        "playState": "running",
+        "duration": 3200,
+        "delay": 0,
+        "iterations": Infinity,
+        "easing": "linear",
+        "target": "led",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 0,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 35,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 70,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 105,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 140,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 0,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "kicker",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 40,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "view-title",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 80,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "view-sub",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 120,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "view-lede",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 100,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "view-actions",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 0,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "gauges",
+        "background": "none"
+      },
+      {
+        "name": "led-pulse",
+        "transition": null,
+        "playState": "running",
+        "duration": 3200,
+        "delay": 0,
+        "iterations": Infinity,
+        "easing": "linear",
+        "target": "led led--lg",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 45,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "section-head",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 90,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "quick-actions",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 135,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "section-head",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 180,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "overview-sources",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 225,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "footnote",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 270,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "split",
+        "background": "none"
+      },
+      {
+        "name": "led-pulse",
+        "transition": null,
+        "playState": "running",
+        "duration": 3200,
+        "delay": 0,
+        "iterations": Infinity,
+        "easing": "linear",
+        "target": "led led--sm",
+        "background": "none"
+      },
+      {
+        "name": "toast-in",
+        "transition": null,
+        "playState": "finished",
+        "duration": 320,
+        "delay": 0,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "toast toast--ok",
+        "background": "none"
+      },
+      {
+        "name": "toast-timer",
+        "transition": null,
+        "playState": "running",
+        "duration": 4600,
+        "delay": 0,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "notification",
+        "background": "none"
+      },
+      {
+        "name": "toast-in",
+        "transition": null,
+        "playState": "finished",
+        "duration": 320,
+        "delay": 0,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "toast toast--ok",
+        "background": "none"
+      },
+      {
+        "name": "toast-timer",
+        "transition": null,
+        "playState": "running",
+        "duration": 4600,
+        "delay": 0,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "notification",
+        "background": "none"
+      }
+    ],
+    "keyframes": [],
+    "transitions": [
+      {
+        "target": "BODY",
+        "property": "background-color, color",
+        "duration": "0.32s, 0.32s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "skip-link",
+        "property": "background-color, border-color, color",
+        "duration": "0.294s",
+        "easing": "ease"
+      },
+      {
+        "target": "bucket-chip",
+        "property": "border-color, background",
+        "duration": "0.16s, 0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "icon is-small",
+        "property": "color",
+        "duration": "0.294s",
+        "easing": "ease"
+      },
+      {
+        "target": "theme-btn",
+        "property": "background-color, border-color, color, box-shadow, transform",
+        "duration": "0.16s, 0.16s, 0.16s, 0.16s, 0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "SPAN",
+        "property": "width",
+        "duration": "0.32s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "main",
+        "property": "background-color",
+        "duration": "0.32s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": {},
+        "property": "transform",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "quick__btn",
+        "property": "background, box-shadow",
+        "duration": "0.16s, 0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "source-tile",
+        "property": "background",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "entry-search",
+        "property": "background-color, border-color, box-shadow, color",
+        "duration": "0.294s",
+        "easing": "ease"
+      },
+      {
+        "target": "TR",
+        "property": "background-color",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "row__actions",
+        "property": "opacity",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "task is-done",
+        "property": "border-color",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      }
+    ]
+  },
+  "sources": {
+    "animations": [
+      {
+        "name": "led-pulse",
+        "transition": null,
+        "playState": "running",
+        "duration": 3200,
+        "delay": 0,
+        "iterations": Infinity,
+        "easing": "linear",
+        "target": "led",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 0,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 35,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 70,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 105,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 140,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 0,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "kicker",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 40,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "view-title",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 80,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "view-sub",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 120,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "view-lede",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 100,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "view-actions",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 0,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "gauges",
+        "background": "none"
+      },
+      {
+        "name": "led-pulse",
+        "transition": null,
+        "playState": "running",
+        "duration": 3200,
+        "delay": 0,
+        "iterations": Infinity,
+        "easing": "linear",
+        "target": "led led--lg",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 45,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "section-head",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 90,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "quick-actions",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 135,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "section-head",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 180,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "overview-sources",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 225,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "footnote",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 270,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "split",
+        "background": "none"
+      },
+      {
+        "name": "led-pulse",
+        "transition": null,
+        "playState": "running",
+        "duration": 3200,
+        "delay": 0,
+        "iterations": Infinity,
+        "easing": "linear",
+        "target": "led led--sm",
+        "background": "none"
+      }
+    ],
+    "keyframes": [],
+    "transitions": [
+      {
+        "target": "BODY",
+        "property": "background-color, color",
+        "duration": "0.32s, 0.32s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "skip-link",
+        "property": "background-color, border-color, color",
+        "duration": "0.294s",
+        "easing": "ease"
+      },
+      {
+        "target": "bucket-chip",
+        "property": "border-color, background",
+        "duration": "0.16s, 0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "icon is-small",
+        "property": "color",
+        "duration": "0.294s",
+        "easing": "ease"
+      },
+      {
+        "target": "theme-btn",
+        "property": "background-color, border-color, color, box-shadow, transform",
+        "duration": "0.16s, 0.16s, 0.16s, 0.16s, 0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "SPAN",
+        "property": "width",
+        "duration": "0.32s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "main",
+        "property": "background-color",
+        "duration": "0.32s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": {},
+        "property": "transform",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "quick__btn",
+        "property": "background, box-shadow",
+        "duration": "0.16s, 0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "source-tile",
+        "property": "background",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "entry-search",
+        "property": "background-color, border-color, box-shadow, color",
+        "duration": "0.294s",
+        "easing": "ease"
+      },
+      {
+        "target": "TR",
+        "property": "background-color",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "row__actions",
+        "property": "opacity",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "task is-done",
+        "property": "border-color",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      }
+    ]
+  },
+  "settings": {
+    "animations": [
+      {
+        "name": "led-pulse",
+        "transition": null,
+        "playState": "running",
+        "duration": 3200,
+        "delay": 0,
+        "iterations": Infinity,
+        "easing": "linear",
+        "target": "led",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 0,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 35,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 70,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 105,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 380,
+        "delay": 140,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "LI",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 0,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "kicker",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 40,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "view-title",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 80,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "view-sub",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 120,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "view-lede",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 460,
+        "delay": 100,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "view-actions",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 0,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "gauges",
+        "background": "none"
+      },
+      {
+        "name": "led-pulse",
+        "transition": null,
+        "playState": "running",
+        "duration": 3200,
+        "delay": 0,
+        "iterations": Infinity,
+        "easing": "linear",
+        "target": "led led--lg",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 45,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "section-head",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 90,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "quick-actions",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 135,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "section-head",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 180,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "overview-sources",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 225,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "footnote",
+        "background": "none"
+      },
+      {
+        "name": "rise",
+        "transition": null,
+        "playState": "finished",
+        "duration": 420,
+        "delay": 270,
+        "iterations": 1,
+        "easing": "linear",
+        "target": "split",
+        "background": "none"
+      },
+      {
+        "name": "led-pulse",
+        "transition": null,
+        "playState": "running",
+        "duration": 3200,
+        "delay": 0,
+        "iterations": Infinity,
+        "easing": "linear",
+        "target": "led led--sm",
+        "background": "none"
+      }
+    ],
+    "keyframes": [],
+    "transitions": [
+      {
+        "target": "BODY",
+        "property": "background-color, color",
+        "duration": "0.32s, 0.32s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "skip-link",
+        "property": "background-color, border-color, color",
+        "duration": "0.294s",
+        "easing": "ease"
+      },
+      {
+        "target": "bucket-chip",
+        "property": "border-color, background",
+        "duration": "0.16s, 0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "icon is-small",
+        "property": "color",
+        "duration": "0.294s",
+        "easing": "ease"
+      },
+      {
+        "target": "theme-btn",
+        "property": "background-color, border-color, color, box-shadow, transform",
+        "duration": "0.16s, 0.16s, 0.16s, 0.16s, 0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "SPAN",
+        "property": "width",
+        "duration": "0.32s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "main",
+        "property": "background-color",
+        "duration": "0.32s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": {},
+        "property": "transform",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "quick__btn",
+        "property": "background, box-shadow",
+        "duration": "0.16s, 0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1), cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "source-tile",
+        "property": "background",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "entry-search",
+        "property": "background-color, border-color, box-shadow, color",
+        "duration": "0.294s",
+        "easing": "ease"
+      },
+      {
+        "target": "TR",
+        "property": "background-color",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "row__actions",
+        "property": "opacity",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      },
+      {
+        "target": "task is-done",
+        "property": "border-color",
+        "duration": "0.16s",
+        "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)"
+      }
+    ]
+  }
+}

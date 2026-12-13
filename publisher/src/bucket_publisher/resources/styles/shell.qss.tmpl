@@ -1,0 +1,271 @@
+/* Shell detail pass - chrome / rail / margin fragment.
+ *
+ * Rendered after resources/style.qss.tmpl with the same string.Template
+ * tokens. Every selector is scoped to a #chrome... / #rail... / #margin...
+ * object name, so this fragment can never restyle a page or a shared control.
+ *
+ * Language: hard 1px rules, no rounded corners, no shadows, mono metadata for
+ * the field-ops stamps, orange for the signal accent and lime for the "ok"
+ * link state.
+ */
+
+/* ---------- chrome (top bar, 64px) ---------- */
+QFrame#chrome {
+    background: $chrome_bg;
+    border-bottom: 1px solid $chrome_line;
+}
+
+QFrame#chromeMark {
+    background: transparent;
+    border: 1px solid $chrome_fg;
+}
+
+QLabel#chromeMarkText {
+    color: $signal;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    font-weight: bold;
+}
+
+QFrame#chromeRule {
+    background: $rule_strong;
+}
+
+QLabel#chromeBrand {
+    color: $ink;
+    font-family: "$font_ui";
+    font-size: ${fs_brand}px;
+    font-weight: 600;
+}
+
+QLabel#chromeBrandSub {
+    color: $signal;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    font-weight: bold;
+}
+
+QFrame#chromeBucketChip {
+    background: $paper_sunk;
+    border: 1px solid $rule_strong;
+}
+
+QFrame#chromeBucketChip:hover {
+    background: $paper_raised;
+    border-color: $ink;
+}
+
+QFrame#chromeBucketChip:focus {
+    border-color: $focus_ring;
+}
+
+QLabel#chromeBucketChipLabel {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#chromeBucketChipValue {
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QFrame#chromeBucketChipDot {
+    background: $ink_4;
+    border: none;
+}
+
+QFrame#chromeBucketChipDot[state="ok"] {
+    background: $lime;
+}
+
+QFrame#chromeBucketChipDot[state="warn"] {
+    background: $signal;
+}
+
+QFrame#chromeBucketChipDot[state="off"] {
+    background: $ink_4;
+}
+
+QFrame#chromeBucketChipDot[state="unknown"] {
+    background: $ink_4;
+}
+
+QLabel#chromeBucketChipState {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#chromeBucketChipState[state="ok"] {
+    color: $ok_text;
+}
+
+QLabel#chromeBucketChipState[state="warn"] {
+    color: $signal_dark;
+}
+
+QLabel#chromeOp {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+/* ---------- rail (left, 244px) ---------- */
+QFrame#rail {
+    background: $rail_bg;
+    border-right: 1px solid $rail_line;
+}
+
+QFrame#railHead {
+    background: transparent;
+    border-bottom: 1px solid $rail_line;
+}
+
+QLabel#railKicker {
+    color: $rail_dim;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    padding: 0;
+}
+
+QLabel#railTotal {
+    color: $signal;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QLabel#railBadge {
+    background: transparent;
+    border: 1px solid $rail_line;
+    color: $rail_muted;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    padding: 1px 6px;
+}
+
+QWidget#railItem[selected="true"] QLabel#railBadge {
+    background: $signal;
+    border-color: $signal;
+    color: $paper_raised;
+}
+
+QFrame#railPipeline {
+    background: transparent;
+    border-top: 1px dashed $rail_line;
+}
+
+QLabel#railPipelineTitle {
+    color: $rail_dim;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QFrame#railPipelineRule {
+    background: $rail_line;
+}
+
+QLabel#railPipelineLabel {
+    color: $rail_dim;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#railPendingValue,
+QLabel#railQueuedValue,
+QLabel#railFailedValue {
+    color: $rail_fg;
+    font-family: "$font_mono";
+    font-size: ${fs_body}px;
+}
+
+QLabel#railFailedValue[tone="warn"] {
+    color: $signal;
+}
+
+QLabel#railFoot {
+    color: $rail_dim;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    padding: 12px 18px;
+    border-top: 1px dashed $rail_line;
+}
+
+/* ---------- margin (right, 300px) ---------- */
+QScrollArea#margin {
+    background: $paper_sunk;
+    border: none;
+    border-left: 1px solid $rule_strong;
+}
+
+QWidget#marginContent {
+    background: $paper_sunk;
+}
+
+QLabel#marginKicker {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QFrame#marginRule {
+    background: $rule_strong;
+}
+
+QFrame#marginBlock {
+    background: $paper_raised;
+    border: 1px solid $rule_strong;
+}
+
+QFrame#marginBlock[kind="plate"] {
+    border-color: $ink;
+}
+
+QFrame#marginBlock[kind="workspace"] {
+    border-style: dashed;
+}
+
+QFrame#marginBlock[kind="notes"] {
+    background: $paper_sunk;
+}
+
+QLabel#marginBlockKicker {
+    color: $signal_dark;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#marginBlockTitle {
+    color: $ink;
+    font-family: "$font_ui";
+    font-size: ${fs_data}px;
+    font-weight: bold;
+}
+
+QLabel#marginBlockStamp {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QFrame#marginBlockRule {
+    background: $ink;
+}
+
+QLabel#marginBlockBody {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QLabel#marginBlockBody[injected="true"] {
+    color: $ink;
+    font-size: ${fs_data}px;
+}
+
+QLabel#marginPlateCaption {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}

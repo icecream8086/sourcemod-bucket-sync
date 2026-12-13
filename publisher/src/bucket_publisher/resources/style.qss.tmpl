@@ -1,0 +1,673 @@
+/* Bucket Sync Publisher - QSS template.
+ *
+ * Rendered with string.Template (dollar placeholders); never str.format.
+ * Every colour/size comes from ThemeTokens, so switching themes only re-renders
+ * this file. No calc(), no animation (M0 requirement).
+ */
+
+/* ---------- base ---------- */
+QWidget {
+    color: $ink;
+    font-family: "$font_ui";
+    font-size: ${fs_body}px;
+}
+
+QMainWindow,
+QWidget#shellBody,
+QWidget#pageContent,
+QStackedWidget#pages,
+QWidget#sheetColumn {
+    background: $paper;
+}
+
+QWidget#marginContent {
+    background: $paper_sunk;
+}
+
+QToolTip {
+    background: $paper_raised;
+    color: $ink;
+    border: 1px solid $ink;
+    padding: 4px 6px;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QMenu {
+    background: $paper_raised;
+    border: 1px solid $ink;
+    padding: 4px 0;
+}
+
+QMenu::item {
+    padding: 6px 26px 6px 24px;
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_small}px;
+    background: transparent;
+}
+
+QMenu::item:selected {
+    background: $signal;
+    color: $paper_raised;
+}
+
+QMenu::separator {
+    height: 1px;
+    background: $rule;
+    margin: 4px 8px;
+}
+
+/* ---------- chrome (top bar, 64px) ---------- */
+QFrame#chrome {
+    background: $chrome_bg;
+    border-bottom: 1px solid $chrome_line;
+}
+
+QLabel#brand {
+    color: $ink;
+    font-family: "$font_ui";
+    font-size: 22px;
+    font-weight: bold;
+}
+
+QLabel#brandSub {
+    color: $signal;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    font-weight: bold;
+}
+
+QFrame#chromeRule {
+    background: $rule_strong;
+}
+
+QToolButton#bucketChip {
+    background: $paper_sunk;
+    border: 1px solid $ink;
+    color: $ink_2;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    padding: 6px 14px;
+}
+
+QToolButton#bucketChip:hover {
+    border-color: $signal;
+    color: $ink;
+}
+
+QToolButton#chromeButton {
+    background: transparent;
+    border: 1px solid transparent;
+    color: $ink_2;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    padding: 6px 10px;
+}
+
+QToolButton#chromeButton:hover {
+    border-color: $ink;
+    color: $ink;
+}
+
+QLabel#chromeHint {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+/* ---------- rail (left, 244px) ---------- */
+QFrame#rail {
+    background: $rail_bg;
+    border-right: 1px solid $rail_line;
+}
+
+QLabel#railKicker {
+    color: $rail_dim;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    padding: 20px 18px 8px 18px;
+}
+
+QListWidget#railList {
+    background: transparent;
+    border: none;
+}
+
+QListWidget#railList::item {
+    background: transparent;
+    border: none;
+}
+
+QListWidget#railList::item:selected,
+QListWidget#railList::item:hover {
+    background: transparent;
+}
+
+QWidget#railItem {
+    background: transparent;
+    border: none;
+}
+
+QWidget#railItem[selected="true"] {
+    background: $rail_active_bg;
+}
+
+QFrame#railItemBar {
+    background: transparent;
+}
+
+QFrame#railItemBar[selected="true"] {
+    background: $signal;
+}
+
+QLabel#railNumber {
+    color: $rail_dim;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#railItemName {
+    color: $rail_muted;
+    font-family: "$font_ui";
+    font-size: ${fs_nav}px;
+    font-weight: 500;
+}
+
+QWidget#railItem[selected="true"] QLabel#railNumber {
+    color: $signal_dark;
+}
+
+QWidget#railItem[selected="true"] QLabel#railItemName {
+    color: $rail_active_fg;
+}
+
+QLabel#railFoot {
+    color: $rail_dim;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    padding: 12px 18px;
+    border-top: 1px dashed $rail_line;
+}
+
+/* ---------- page scroll area ---------- */
+QScrollArea#page {
+    background: $paper;
+    border: none;
+}
+
+QScrollBar:vertical {
+    background: transparent;
+    width: ${scrollbar_w}px;
+    margin: 0;
+    border: none;
+}
+
+QScrollBar::handle:vertical {
+    background: $rule_strong;
+    min-height: 32px;
+    border: 2px solid $paper;
+}
+
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical {
+    height: 0;
+    background: transparent;
+}
+
+QScrollBar::add-page:vertical,
+QScrollBar::sub-page:vertical {
+    background: transparent;
+}
+
+/* ---------- sheet head + placeholder card ---------- */
+QLabel#pageKicker {
+    color: $signal_dark;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QLabel#pageTitle {
+    color: $ink;
+    font-family: "$font_ui";
+    font-size: ${fs_h1}px;
+    font-weight: bold;
+}
+
+QLabel#pageSub {
+    color: $ink_3;
+    font-family: "$font_ui";
+    font-size: ${fs_small}px;
+}
+
+QFrame#pageRule {
+    background: $rule;
+}
+
+QFrame#placeholderCard {
+    background: $paper_raised;
+    border-width: 1px;
+    border-style: dashed;
+    border-color: $rule_strong;
+}
+
+QLabel#placeholderNumber {
+    color: $signal;
+    font-family: "$font_mono";
+    font-size: ${fs_h1}px;
+}
+
+QLabel#placeholderTitle {
+    color: $ink;
+    font-family: "$font_ui";
+    font-size: ${fs_h2}px;
+    font-weight: bold;
+}
+
+QLabel#placeholderBody {
+    color: $ink_2;
+    font-family: "$font_mono";
+    font-size: ${fs_small}px;
+}
+
+QLabel#placeholderNote {
+    color: $ink_3;
+    font-family: "$font_ui";
+    font-size: ${fs_micro}px;
+}
+
+/* ---------- margin (right, 300px) ---------- */
+QScrollArea#margin {
+    background: $paper_sunk;
+    border: none;
+    border-left: 1px solid $rule_strong;
+}
+
+QLabel#marginKicker {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QFrame#marginBlock {
+    background: $paper_raised;
+    border: 1px solid $rule;
+}
+
+QLabel#marginBlockTitle {
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QLabel#marginBlockBody {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QLabel#plateCaption {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+/* ---------- status bar ---------- */
+QStatusBar {
+    background: $status_bg;
+    color: $status_fg;
+    border-top: 1px solid $rule_strong;
+}
+
+QStatusBar::item {
+    border: none;
+}
+
+QLabel#statusHint {
+    color: $status_fg;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    padding: 0 6px;
+}
+
+QLabel#statusItem {
+    color: $status_muted;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    padding: 0 10px;
+    border-left: 1px solid $rule;
+}
+
+QLabel#statusItem[accent="true"] {
+    color: $lime;
+}
+
+/* ---------- M1 data pages (entries / profiles) ---------- */
+QPushButton#entriesAddButton,
+QPushButton#entriesImportButton,
+QPushButton#entriesExportButton,
+QPushButton#entriesDeleteButton,
+QPushButton#profilesAddButton,
+QPushButton#profilesEditButton,
+QPushButton#profilesDeleteButton,
+QPushButton#profilesActivateButton {
+    background: $paper_raised;
+    border: 1px solid $ink;
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    padding: 6px 12px;
+}
+
+QPushButton#entriesAddButton:hover,
+QPushButton#entriesImportButton:hover,
+QPushButton#entriesExportButton:hover,
+QPushButton#entriesDeleteButton:hover,
+QPushButton#profilesAddButton:hover,
+QPushButton#profilesEditButton:hover,
+QPushButton#profilesDeleteButton:hover,
+QPushButton#profilesActivateButton:hover {
+    background: $signal;
+    border-color: $signal_dark;
+    color: $paper_raised;
+}
+
+QPushButton#entriesAddButton:disabled,
+QPushButton#entriesImportButton:disabled,
+QPushButton#entriesExportButton:disabled,
+QPushButton#entriesDeleteButton:disabled,
+QPushButton#profilesAddButton:disabled,
+QPushButton#profilesEditButton:disabled,
+QPushButton#profilesDeleteButton:disabled,
+QPushButton#profilesActivateButton:disabled {
+    background: $paper_sunk;
+    border-color: $rule;
+    color: $ink_3;
+}
+
+QLineEdit#entrySearch,
+QComboBox#entryStatusFilter {
+    background: $paper_raised;
+    border: 1px solid $rule_strong;
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    padding: 5px 8px;
+}
+
+QLineEdit#entrySearch:focus,
+QComboBox#entryStatusFilter:focus {
+    border-color: $focus_ring;
+}
+
+QTableView#entriesTable,
+QTableWidget#profilesTable {
+    background: $paper_raised;
+    alternate-background-color: $paper_sunk;
+    border: 1px solid $ink;
+    gridline-color: $rule;
+    selection-background-color: $signal;
+    selection-color: $paper_raised;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QTableView#entriesTable::item,
+QTableWidget#profilesTable::item {
+    padding: 5px 8px;
+}
+
+QHeaderView::section {
+    background: $paper_sunk;
+    color: $ink_2;
+    border: none;
+    border-bottom: 1px solid $ink;
+    padding: 6px 8px;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QProgressBar#entriesBusy {
+    background: $paper_sunk;
+    border: none;
+    max-height: 4px;
+}
+
+QProgressBar#entriesBusy::chunk {
+    background: $signal;
+}
+
+QFrame#entriesEmpty,
+QFrame#profilesEmpty {
+    background: $paper_sunk;
+    border: 1px dashed $rule_strong;
+}
+
+QLabel#entriesEmptyTitle,
+QLabel#profilesEmptyTitle {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QLabel#entriesEmptyBody,
+QLabel#profilesEmptyBody {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#entriesMessage,
+QLabel#profilesMessage {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+/* ---------- shared field components (M1 design system) ---------- */
+QPushButton {
+    background: $paper_raised;
+    border: 1px solid $ink;
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    padding: 6px 12px;
+}
+
+QPushButton:hover {
+    background: $signal;
+    border-color: $ink;
+    color: $paper_raised;
+}
+
+QPushButton:pressed {
+    background: $signal_dark;
+}
+
+QPushButton:disabled {
+    background: $paper_sunk;
+    border-color: $rule_strong;
+    color: $ink_4;
+}
+
+QLineEdit,
+QComboBox,
+QSpinBox {
+    background: $paper_raised;
+    border: 1px solid $rule_strong;
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_data}px;
+    padding: 6px 8px;
+    selection-background-color: $signal;
+    selection-color: $paper_raised;
+}
+
+QLineEdit:focus,
+QComboBox:focus,
+QSpinBox:focus {
+    border-color: $focus_ring;
+}
+
+QComboBox::drop-down {
+    border: none;
+    width: 18px;
+}
+
+QDialog {
+    background: $paper;
+}
+
+QTableView,
+QTableWidget {
+    background: $paper_raised;
+    alternate-background-color: $paper_sunk;
+    border: 1px solid $ink;
+    gridline-color: $rule;
+    selection-background-color: $signal;
+    selection-color: $paper_raised;
+    font-family: "$font_mono";
+    font-size: ${fs_data}px;
+}
+
+QHeaderView::section {
+    background: $paper_sunk;
+    color: $ink_2;
+    border: none;
+    border-bottom: 1px solid $ink;
+    padding: 6px 8px;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QFrame#statTile {
+    background: $paper_raised;
+    border: 1px solid $ink;
+}
+
+QFrame#statTile[tone="signal"] {
+    background: $signal;
+}
+
+QFrame#statTile[tone="lime"] {
+    background: $paper_sunk;
+}
+
+QLabel#statKicker {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#statValue {
+    color: $ink;
+    font-family: "$font_ui";
+    font-size: ${fs_h2}px;
+    font-weight: bold;
+}
+
+QLabel#statMeta {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QFrame#statTile[tone="signal"] QLabel#statKicker,
+QFrame#statTile[tone="signal"] QLabel#statValue,
+QFrame#statTile[tone="signal"] QLabel#statMeta {
+    color: $paper_raised;
+}
+
+QFrame#statTile[tone="lime"] QLabel#statKicker,
+QFrame#statTile[tone="lime"] QLabel#statValue,
+QFrame#statTile[tone="lime"] QLabel#statMeta {
+    color: $status_bg;
+}
+
+QLabel#statusPill {
+    border: 1px solid $ink;
+    color: $ink;
+    background: $paper_raised;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    padding: 2px 8px;
+}
+
+QLabel#statusPill[state="uploaded"] {
+    background: $lime;
+    color: $ink;
+    border-color: $ink;
+}
+
+QLabel#statusPill[state="failed"] {
+    background: $signal;
+    color: $paper_raised;
+}
+
+QLabel#statusPill[state="disabled"] {
+    background: $paper_sunk;
+    color: $ink_3;
+}
+
+QLabel#statusPill[state="draft"] {
+    background: $paper_raised;
+    color: $ink_2;
+}
+
+QFrame#banner {
+    background: $paper_sunk;
+    border: 1px solid $ink;
+}
+
+QFrame#banner[tone="warning"] {
+    background: $paper_sunk;
+    border-left: 4px solid $signal;
+}
+
+QFrame#banner[tone="error"] {
+    background: $signal;
+    border-color: $signal_dark;
+}
+
+QFrame#banner[tone="error"] QLabel#bannerText {
+    color: $paper_raised;
+}
+
+QLabel#bannerText {
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QLabel#sectionKicker {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#sectionTitle {
+    color: $ink;
+    font-family: "$font_ui";
+    font-size: ${fs_h2}px;
+    font-weight: bold;
+}
+
+QLabel#fieldLabel {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#emptyTitle {
+    color: $ink_2;
+    font-family: "$font_ui";
+    font-size: ${fs_body}px;
+    font-weight: bold;
+}
+
+QLabel#emptyBody,
+QLabel#footNote {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}

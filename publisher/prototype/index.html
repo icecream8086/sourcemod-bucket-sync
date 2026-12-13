@@ -1,0 +1,730 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="eye-care" data-theme-choice="system" data-type-scale="standard">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="description" content="Bucket Sync Publisher — interactive HTML prototype for the PySide6 desktop client. Bulma + Lucide, 4 themes." />
+  <title>Bucket Sync Publisher · 等高线台账 / Field Ledger</title>
+
+  <!-- Bulma 1.0.4 (CDN, with a vendored fallback for offline demos) -->
+  <link rel="stylesheet" id="bulma-css"
+        href="https://cdn.jsdelivr.net/npm/bulma@1.0.4/css/bulma.min.css"
+        onerror="this.onerror=null;this.href='vendor/bulma.min.css';" />
+  <link rel="stylesheet" href="styles.css" />
+
+  <script>
+    /* Resolve the persisted theme before first paint: system -> default | dark */
+    (function () {
+      var pref = 'system';
+      try { pref = localStorage.getItem('bsp-theme') || 'system'; } catch (e) {}
+      var dark = false;
+      try { dark = window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) {}
+      var resolved = pref === 'system' ? (dark ? 'dark' : 'default') : pref;
+      if (['default', 'dark', 'eye-care'].indexOf(resolved) < 0) resolved = 'eye-care';
+      var root = document.documentElement;
+      root.setAttribute('data-theme', resolved);
+      root.setAttribute('data-theme-choice', pref);
+
+      /* Type scale is prototype-only: 3 presets, default standard. */
+      var typeScale = 'standard';
+      try { typeScale = localStorage.getItem('bsp-type-scale') || 'standard'; } catch (e) {}
+      if (['compact', 'standard', 'comfortable'].indexOf(typeScale) < 0) typeScale = 'standard';
+      root.setAttribute('data-type-scale', typeScale);
+    })();
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main" data-i18n="a11y.skip">跳到主内容</a>
+  <div class="grain" aria-hidden="true"></div>
+
+  <div class="workbench">
+    <!-- ============================= top chrome ============================= -->
+    <header class="chrome">
+      <div class="chrome__brand">
+        <span class="brand-mark" aria-hidden="true"><i data-lucide="land-plot"></i></span>
+        <span class="brand-copy">
+          <span class="brand-name">Bucket Sync <b>Publisher</b></span>
+          <span class="brand-meta">v0.4.2 · PROTOTYPE · PYSIDE6 TARGET</span>
+        </span>
+      </div>
+
+      <button class="bucket-chip" type="button" data-action="goto-settings" aria-label="桶配置 / Bucket settings">
+        <span class="icon is-small"><i data-lucide="database"></i></span>
+        <span class="bucket-chip__label">BUCKET</span>
+        <span class="bucket-chip__value">s3://l4d2-stage-mirror</span>
+        <span class="led" data-led="link"></span>
+        <span class="bucket-chip__state" data-bind="link-state">CONNECTED</span>
+      </button>
+
+      <div class="chrome__right">
+        <span class="chrome__op">OP / FIELD-01</span>
+
+        <div class="dropdown is-right" id="theme-dropdown">
+          <div class="dropdown-trigger">
+            <button class="button is-small theme-btn" type="button" id="theme-btn"
+                    aria-haspopup="true" aria-controls="theme-menu" aria-expanded="false"
+                    data-i18n-aria="theme.aria">
+              <span class="icon is-small"><i data-lucide="sun-moon"></i></span>
+              <span class="theme-btn__label" data-bind="theme-label">跟随系统</span>
+              <span class="icon is-small theme-btn__caret"><i data-lucide="chevron-down"></i></span>
+            </button>
+          </div>
+          <div class="dropdown-menu" id="theme-menu" role="menu" aria-label="主题 / Theme">
+            <div class="dropdown-content">
+              <button class="dropdown-item theme-option" type="button" role="menuitemradio" aria-checked="true" data-theme-choice="system">
+                <span class="icon is-small"><i data-lucide="monitor"></i></span>
+                <span class="theme-option__label"><span data-i18n="theme.system">跟随系统</span><span class="theme-option__hint mono">system</span></span>
+                <span class="icon is-small theme-option__check"><i data-lucide="check"></i></span>
+              </button>
+              <button class="dropdown-item theme-option" type="button" role="menuitemradio" aria-checked="false" data-theme-choice="default">
+                <span class="icon is-small"><i data-lucide="sun"></i></span>
+                <span class="theme-option__label"><span data-i18n="theme.default">浅灰</span><span class="theme-option__hint mono">#f3f3f3</span></span>
+                <span class="icon is-small theme-option__check"><i data-lucide="check"></i></span>
+              </button>
+              <button class="dropdown-item theme-option" type="button" role="menuitemradio" aria-checked="false" data-theme-choice="dark">
+                <span class="icon is-small"><i data-lucide="moon"></i></span>
+                <span class="theme-option__label"><span data-i18n="theme.dark">深灰</span><span class="theme-option__hint mono">#1e1e1e</span></span>
+                <span class="icon is-small theme-option__check"><i data-lucide="check"></i></span>
+              </button>
+              <button class="dropdown-item theme-option" type="button" role="menuitemradio" aria-checked="false" data-theme-choice="eye-care">
+                <span class="icon is-small"><i data-lucide="glasses"></i></span>
+                <span class="theme-option__label"><span data-i18n="theme.eye">护眼米黄</span><span class="theme-option__hint mono">#f1ebdd</span></span>
+                <span class="icon is-small theme-option__check"><i data-lucide="check"></i></span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="buttons has-addons is-small inv-lang mb-0" role="group" aria-label="界面语言 / Language">
+          <button class="button is-small" type="button" data-lang="zh-CN" aria-pressed="true" lang="zh-CN">中文</button>
+          <button class="button is-small" type="button" data-lang="en-US" aria-pressed="false" lang="en-US">EN</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="shell">
+      <!-- ================================ rail ================================ -->
+      <nav class="rail" aria-label="主导航 / Primary" tabindex="0">
+        <div class="rail__head">
+          <span class="rail__eyebrow">SHEET INDEX</span>
+          <span class="rail__total">05</span>
+        </div>
+
+        <div class="menu rail__menu">
+          <p class="is-sr-only">Sheet index</p>
+          <ul class="menu-list" role="list">
+            <li>
+              <a class="nav__item is-active" href="#overview" data-nav="overview" aria-current="page">
+                <span class="nav__no">01</span>
+                <span class="icon nav__icon"><i data-lucide="target"></i></span>
+                <span class="nav__label" data-i18n="nav.overview">总览</span>
+                <span class="tag nav__badge" data-badge="pending">5</span>
+              </a>
+            </li>
+            <li>
+              <a class="nav__item" href="#entries" data-nav="entries">
+                <span class="nav__no">02</span>
+                <span class="icon nav__icon"><i data-lucide="rows-3"></i></span>
+                <span class="nav__label" data-i18n="nav.entries">条目</span>
+                <span class="tag nav__badge" data-badge="drafts">3</span>
+              </a>
+            </li>
+            <li>
+              <a class="nav__item" href="#upload" data-nav="upload">
+                <span class="nav__no">03</span>
+                <span class="icon nav__icon"><i data-lucide="upload"></i></span>
+                <span class="nav__label" data-i18n="nav.upload">上传队列</span>
+                <span class="tag nav__badge" data-badge="active">3</span>
+              </a>
+            </li>
+            <li>
+              <a class="nav__item" href="#sources" data-nav="sources">
+                <span class="nav__no">04</span>
+                <span class="icon nav__icon"><i data-lucide="layers"></i></span>
+                <span class="nav__label" data-i18n="nav.sources">来源</span>
+              </a>
+            </li>
+            <li>
+              <a class="nav__item" href="#settings" data-nav="settings">
+                <span class="nav__no">05</span>
+                <span class="icon nav__icon"><i data-lucide="sliders-horizontal"></i></span>
+                <span class="nav__label" data-i18n="nav.settings">设置与导出</span>
+              </a>
+            </li>
+          </ul>
+        </div>
+
+        <div class="rail__block">
+          <div class="rail__eyebrow-row">
+            <span class="rail__eyebrow" data-i18n="rail.pipeline">发布管线</span>
+            <span class="icon is-small rail__deco"><i data-lucide="gauge"></i></span>
+          </div>
+          <dl class="pipeline">
+            <div class="pipeline__row"><dt>PENDING</dt><dd><b data-count="pending">5</b></dd></div>
+            <div class="pipeline__row"><dt>QUEUED</dt><dd><b data-count="queued">4</b></dd></div>
+            <div class="pipeline__row"><dt>FAILED</dt><dd class="is-warn"><b data-count="failed">2</b></dd></div>
+          </dl>
+          <div class="rail__meter" aria-hidden="true"><span data-meter="pipeline"></span></div>
+          <p class="rail__note" data-i18n="rail.pipeline.note">只处理草稿与失败条目；已上传且缓存未变化的条目不会重传。</p>
+        </div>
+
+        <div class="rail__block rail__block--cache">
+          <span class="rail__eyebrow" data-i18n="rail.cache">对象目录</span>
+          <p class="rail__cacheline"><span data-bind="cache-hit">96%</span> <span data-i18n="rail.cache.hit">命中</span></p>
+          <p class="rail__note" data-i18n="rail.cache.note">缓存优先：不自动 List/HEAD 整个桶。</p>
+        </div>
+
+        <div class="rail__foot">
+          <span class="rail__stamp">SHEET 1:1</span>
+          <p data-i18n="rail.foot">离线可读 · 语言包随 exe 内置 · 不上传服务器凭据</p>
+        </div>
+      </nav>
+
+      <!-- =============================== sheet =============================== -->
+      <main class="sheet" id="main" tabindex="-1">
+        <div class="sheet__scroll" tabindex="0" role="region" data-i18n-aria="a11y.sheet.region">
+          <header class="sheet__head" id="sheet-head">
+            <div class="sheet__id">
+              <p class="kicker">
+                <span class="kicker__no" id="view-no">SHEET 01</span>
+                <span class="kicker__sep">/</span>
+                <span class="kicker__code" id="view-code">OVERVIEW</span>
+                <span class="kicker__sep">/</span>
+                <span class="kicker__stamp" data-bind="sheet-stamp">REV 12</span>
+              </p>
+              <h1 class="sheet__title" id="view-title">总览</h1>
+              <p class="sheet__sub" id="view-sub">OVERVIEW · FIELD OPS</p>
+              <p class="sheet__lede" id="view-lede">桶、连接、缓存与队列的作业简报。</p>
+            </div>
+            <div class="sheet__actions buttons is-right" id="view-actions"></div>
+          </header>
+
+          <div class="sheet__body">
+            <div class="views" id="views">
+              <!-- ========================= 01 overview ========================= -->
+              <section class="view" data-view="overview" aria-labelledby="view-title">
+                <div class="gauges">
+                  <div class="gauge">
+                    <div class="gauge__head">
+                      <span class="gauge__label" data-i18n="overview.gauge.bucket">当前桶</span>
+                      <span class="gauge__code">B-01</span>
+                    </div>
+                    <p class="gauge__value gauge__value--text" data-bind="bucket-name">l4d2-stage-mirror</p>
+                    <p class="gauge__note"><span data-bind="endpoint">s3.example.net</span> · <span data-bind="region">ap-east-1</span> · <span data-i18n="overview.gauge.bucket.note">path-style</span></p>
+                    <button class="button is-small is-ghost linkbtn" type="button" data-action="goto-settings">
+                      <span data-i18n="overview.gauge.bucket.action">桶配置</span>
+                      <span class="icon is-small"><i data-lucide="arrow-right"></i></span>
+                    </button>
+                  </div>
+
+                  <div class="gauge">
+                    <div class="gauge__head">
+                      <span class="gauge__label" data-i18n="overview.gauge.link">S3 连接</span>
+                      <span class="gauge__code">L-02</span>
+                    </div>
+                    <p class="gauge__value"><span class="led led--lg" data-led="link"></span><span data-bind="link-label">CONNECTED</span></p>
+                    <p class="gauge__note"><span data-bind="latency">84</span> ms · <span data-i18n="overview.gauge.link.note">S3 标准语义 · SHA-256 校验可用</span></p>
+                    <button class="button is-small is-ghost linkbtn" type="button" data-action="test-connection">
+                      <span data-i18n="overview.gauge.link.action">测试连接</span>
+                      <span class="icon is-small"><i data-lucide="arrow-right"></i></span>
+                    </button>
+                  </div>
+
+                  <div class="gauge">
+                    <div class="gauge__head">
+                      <span class="gauge__label" data-i18n="overview.gauge.cache">Catalog 缓存</span>
+                      <span class="gauge__code">C-03</span>
+                    </div>
+                    <p class="gauge__value"><span data-bind="cache-hit">96</span><span class="gauge__unit">%</span></p>
+                    <p class="gauge__note"><span data-bind="cache-objects">9</span> <span data-i18n="overview.gauge.cache.objects">个对象</span> · <span data-i18n="overview.gauge.cache.refreshed">刷新于</span> <span data-bind="cache-age">4 分钟前</span></p>
+                    <div class="microbars" aria-hidden="true">
+                      <span style="--h:32%"></span><span style="--h:44%"></span><span style="--h:51%"></span>
+                      <span style="--h:58%"></span><span style="--h:66%"></span><span style="--h:74%"></span>
+                      <span style="--h:81%"></span><span style="--h:88%"></span><span style="--h:96%"></span>
+                      <span style="--h:92%"></span><span style="--h:97%"></span><span style="--h:96%"></span>
+                    </div>
+                  </div>
+
+                  <div class="gauge gauge--accent">
+                    <div class="gauge__head">
+                      <span class="gauge__label" data-i18n="overview.gauge.pending">待上传</span>
+                      <span class="gauge__code">P-04</span>
+                    </div>
+                    <p class="gauge__value"><span data-bind="pending-count">5</span><span class="gauge__unit" data-i18n="overview.gauge.pending.unit">条</span></p>
+                    <p class="gauge__note"><span data-bind="pending-drafts">草稿 3</span> · <span data-bind="pending-failed">失败 2</span> · <span data-bind="pending-modes">单 PUT 1 · 分片 4</span></p>
+                    <button class="button is-small is-ghost linkbtn" type="button" data-action="goto-upload">
+                      <span data-i18n="overview.gauge.pending.action">打开队列</span>
+                      <span class="icon is-small"><i data-lucide="arrow-right"></i></span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="section-head">
+                  <h2 data-i18n="overview.quick">快捷动作</h2>
+                  <span class="section-head__meta"><span class="mono">3 ACTIONS</span><span class="rule"></span></span>
+                </div>
+                <div class="quick" id="quick-actions"></div>
+
+                <div class="section-head">
+                  <h2 data-i18n="overview.sources">发布来源</h2>
+                  <span class="section-head__meta">
+                    <button class="button is-small is-ghost linkbtn" type="button" data-nav="sources">
+                      <span data-i18n="common.manage">管理来源</span><span class="icon is-small"><i data-lucide="arrow-right"></i></span>
+                    </button>
+                    <span class="rule"></span>
+                  </span>
+                </div>
+                <div class="source-strip" id="overview-sources"></div>
+                <p class="footnote" data-i18n="overview.sources.note">Local files 为当前可用来源；其余能力同级占位，未启用、不会产生上传或成功提示。</p>
+
+                <div class="split">
+                  <section class="panel" aria-labelledby="recent-h">
+                    <header class="panel__head">
+                      <h3 id="recent-h" data-i18n="overview.recent">最近发布</h3>
+                      <span class="panel__meta mono">LAST 4</span>
+                    </header>
+                    <div class="table-wrap table-wrap--compact" id="recent-table"></div>
+                  </section>
+
+                  <section class="panel" aria-labelledby="qmini-h">
+                    <header class="panel__head">
+                      <h3 id="qmini-h" data-i18n="overview.queue">队列快照</h3>
+                      <span class="panel__meta mono" data-bind="queue-active">2 RUNNING</span>
+                    </header>
+                    <div id="queue-mini"></div>
+                    <button class="button is-small is-ghost linkbtn linkbtn--wide" type="button" data-nav="upload">
+                      <span data-i18n="overview.queue.open">查看上传队列</span><span class="icon is-small"><i data-lucide="arrow-right"></i></span>
+                    </button>
+                  </section>
+                </div>
+              </section>
+
+              <!-- ========================= 02 entries ========================= -->
+              <section class="view" data-view="entries" aria-labelledby="view-title" hidden>
+                <div class="toolbar">
+                  <div class="field search-field mb-0">
+                    <div class="control has-icons-left" id="search-control">
+                      <input class="input is-small" id="entry-search" type="search" autocomplete="off" spellcheck="false"
+                             data-i18n-placeholder="entries.search" data-i18n-aria="entries.search.aria"
+                             placeholder="搜索 key、dest 或 sha256" />
+                      <span class="icon is-small is-left"><i data-lucide="search"></i></span>
+                      <kbd class="search__kbd" aria-hidden="true">/</kbd>
+                    </div>
+                  </div>
+
+                  <div class="buttons are-small mb-0 filters" id="status-filters" role="group" aria-label="状态筛选">
+                    <button class="button is-small chip is-on" type="button" data-filter="all" aria-pressed="true"><span data-i18n="entries.filter.all">全部</span><span class="tag chip__count" data-count="all">9</span></button>
+                    <button class="button is-small chip" type="button" data-filter="draft" aria-pressed="false"><span data-i18n="status.draft">草稿</span><span class="tag chip__count" data-count="draft">3</span></button>
+                    <button class="button is-small chip" type="button" data-filter="uploaded" aria-pressed="false"><span data-i18n="status.uploaded">已上传</span><span class="tag chip__count" data-count="uploaded">3</span></button>
+                    <button class="button is-small chip" type="button" data-filter="failed" aria-pressed="false"><span data-i18n="status.failed">失败</span><span class="tag chip__count" data-count="failed">2</span></button>
+                    <button class="button is-small chip" type="button" data-filter="disabled" aria-pressed="false"><span data-i18n="status.disabled">已停用</span><span class="tag chip__count" data-count="disabled">1</span></button>
+                  </div>
+                </div>
+
+                <div class="notification banner" id="conflict-banner" hidden></div>
+
+                <div class="table-card">
+                  <div class="table-wrap" tabindex="0" role="region" data-i18n-aria="entries.table.aria">
+                    <table class="table is-fullwidth is-hoverable entry-table" id="entries-table">
+                      <caption class="is-sr-only" data-i18n="entries.caption">本地映射条目，字段与 sync_map.toml 一致</caption>
+                      <thead>
+                        <tr>
+                          <th scope="col" class="col-idx"><span class="is-sr-only">#</span></th>
+                          <th scope="col" class="col-key"><span class="th-field">key</span><span class="th-gloss" data-i18n="entries.th.key">对象键</span></th>
+                          <th scope="col" class="col-dest"><span class="th-field">dest</span><span class="th-gloss" data-i18n="entries.th.dest">服务器路径</span></th>
+                          <th scope="col" class="col-size"><span class="th-field" data-i18n="entries.th.size">大小</span><span class="th-gloss">SIZE</span></th>
+                          <th scope="col" class="col-sha"><span class="th-field">sha256</span><span class="th-gloss" data-i18n="entries.th.sha">整文件摘要</span></th>
+                          <th scope="col" class="col-sync"><span class="th-field">sync</span><span class="th-gloss" data-i18n="entries.th.sync">启用</span></th>
+                          <th scope="col" class="col-status"><span class="th-field" data-i18n="entries.th.status">状态</span><span class="th-gloss">STATE</span></th>
+                          <th scope="col" class="col-act"><span class="is-sr-only" data-i18n="entries.th.actions">操作</span></th>
+                        </tr>
+                      </thead>
+                      <tbody id="entries-body"></tbody>
+                    </table>
+                  </div>
+                  <footer class="table-card__foot">
+                    <p id="entries-foot"></p>
+                    <ul class="legend" aria-hidden="true">
+                      <li><span class="legend__dot legend__dot--ok"></span>uploaded</li>
+                      <li><span class="legend__dot legend__dot--draft"></span>draft</li>
+                      <li><span class="legend__dot legend__dot--fail"></span>failed</li>
+                      <li><span class="legend__dot legend__dot--off"></span>disabled</li>
+                    </ul>
+                  </footer>
+                </div>
+                <p class="footnote" data-i18n="entries.note">修改 key 或 dest 只会标记需要重新导出；旧远端对象与旧本地文件不会被自动删除。</p>
+              </section>
+
+              <!-- ========================== 03 upload ========================== -->
+              <section class="view" data-view="upload" aria-labelledby="view-title" hidden>
+                <div class="queue-bar">
+                  <dl class="queue-bar__stats">
+                    <div><dt data-i18n="upload.stat.running">上传中</dt><dd data-count="uploading">2</dd></div>
+                    <div><dt data-i18n="upload.stat.paused">已暂停</dt><dd data-count="paused">1</dd></div>
+                    <div><dt data-i18n="upload.stat.failed">失败</dt><dd class="is-warn" data-count="upload-failed">1</dd></div>
+                    <div><dt data-i18n="upload.stat.done">已完成</dt><dd data-count="completed">1</dd></div>
+                    <div class="queue-bar__req"><dt data-i18n="upload.stat.requests">Class A 预估</dt><dd data-bind="queue-requests">21</dd></div>
+                  </dl>
+                  <div class="queue-bar__side">
+                    <div class="field is-grouped is-grouped-right mb-0">
+                      <div class="control">
+                        <label class="label is-small mb-0" for="concurrency" data-i18n="upload.concurrency">并发</label>
+                      </div>
+                      <div class="control">
+                        <div class="select is-small">
+                          <select id="concurrency"><option>2</option><option selected>4</option><option>6</option><option>8</option></select>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <p class="footnote footnote--mono" data-i18n="upload.note">分片信息为请求数展示，仅作参考，不会阻止发布。原型进度为模拟数据，不发起真实请求。</p>
+                <div class="queue" id="queue" tabindex="0" role="region" data-i18n-aria="upload.queue.aria"></div>
+              </section>
+
+              <!-- ========================= 04 sources ========================= -->
+              <section class="view" data-view="sources" aria-labelledby="view-title" hidden>
+                <div class="source-section-head">
+                  <h2 data-i18n="sources.active.title">当前可用</h2>
+                  <span class="section-head__meta"><span class="tag tag--live"><span class="led"></span>ACTIVE</span><span class="rule"></span></span>
+                </div>
+                <div id="sources-active"></div>
+
+                <div class="source-section-head">
+                  <h2 data-i18n="sources.soon.title">规划中 · 同级占位</h2>
+                  <span class="section-head__meta"><span class="mono" data-i18n="sources.soon.meta">NOT ITERATED</span><span class="rule"></span></span>
+                </div>
+                <div class="sources-grid" id="sources-soon"></div>
+                <div class="notification banner banner--quiet">
+                  <span class="icon"><i data-lucide="triangle-alert"></i></span>
+                  <p data-i18n="sources.soon.note">占位卡只说明方向：按钮为 aria-disabled，点击只给出“未启用”提示，不写入任何队列、不产生假进度或假成功。</p>
+                </div>
+
+                <div class="section-head">
+                  <h2 data-i18n="sources.roadmap.title">能力路线</h2>
+                  <span class="section-head__meta"><span class="mono">ROADMAP</span><span class="rule"></span></span>
+                </div>
+                <div class="table-card">
+                  <div class="table-wrap table-wrap--compact">
+                    <table class="table is-fullwidth is-narrow roadmap-table">
+                      <thead>
+                        <tr>
+                          <th scope="col" style="width:26%"><span class="th-field" data-i18n="sources.roadmap.cap">能力</span></th>
+                          <th scope="col" style="width:16%"><span class="th-field" data-i18n="sources.roadmap.state">状态</span></th>
+                          <th scope="col"><span class="th-field" data-i18n="sources.roadmap.detail">设计约束</span></th>
+                        </tr>
+                      </thead>
+                      <tbody id="roadmap-body"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </section>
+
+              <!-- ====================== 05 settings / export ==================== -->
+              <section class="view" data-view="settings" aria-labelledby="view-title" hidden>
+                <div class="settings">
+                  <div class="settings__col">
+                    <section class="box block" aria-labelledby="bucket-h">
+                      <header class="block__head">
+                        <h2 id="bucket-h" data-i18n="settings.bucket.title">桶配置</h2>
+                        <span class="block__meta mono">S3 STANDARD</span>
+                      </header>
+
+                      <div class="columns is-multiline is-variable is-2 form-grid">
+                        <div class="column is-full field">
+                          <label class="label is-small" for="f-endpoint">endpoint</label>
+                          <div class="control">
+                            <input class="input is-small" id="f-endpoint" value="https://s3.example.net" spellcheck="false" autocomplete="off" />
+                          </div>
+                          <p class="help" data-i18n="settings.bucket.endpointHint">S3 兼容对象存储的 HTTPS endpoint。</p>
+                        </div>
+                        <div class="column is-half field">
+                          <label class="label is-small" for="f-bucket">bucket</label>
+                          <div class="control"><input class="input is-small" id="f-bucket" value="l4d2-stage-mirror" spellcheck="false" autocomplete="off" /></div>
+                        </div>
+                        <div class="column is-half field">
+                          <label class="label is-small" for="f-region">region</label>
+                          <div class="control"><input class="input is-small" id="f-region" value="ap-east-1" spellcheck="false" autocomplete="off" /></div>
+                        </div>
+                        <div class="column is-full field">
+                          <label class="checkbox" for="f-pathstyle">
+                            <input type="checkbox" id="f-pathstyle" checked />
+                            <span data-i18n="settings.bucket.pathOn">使用 path-style 寻址（s3.host/bucket/key）</span>
+                          </label>
+                          <p class="help" data-i18n="settings.bucket.pathHint">MinIO / Ceph 等实现通常需要开启；关闭后走 virtual-hosted 风格。</p>
+                        </div>
+                      </div>
+                    </section>
+
+                    <section class="box block" aria-labelledby="creds-h">
+                      <header class="block__head">
+                        <h2 id="creds-h" data-i18n="settings.creds.title">凭据来源</h2>
+                        <span class="block__meta mono">REDACTED</span>
+                      </header>
+
+                      <div class="field has-addons mb-3" role="group" aria-label="凭据来源">
+                        <div class="control is-expanded">
+                          <button class="button is-small is-fullwidth segmented__btn is-on" type="button" data-cred="environment" aria-pressed="true">
+                            <span data-i18n="settings.creds.env">环境变量</span><span class="segmented__s mono">environment</span>
+                          </button>
+                        </div>
+                        <div class="control is-expanded">
+                          <button class="button is-small is-fullwidth segmented__btn" type="button" data-cred="dotenv" aria-pressed="false">
+                            <span data-i18n="settings.creds.dotenv">.env 文件</span><span class="segmented__s mono" data-i18n="settings.creds.dotenvHint">exe 同级</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <dl class="creds" id="creds-list"></dl>
+
+                      <div class="callout">
+                        <span class="icon is-small"><i data-lucide="key-round"></i></span>
+                        <p>
+                          <strong data-i18n="settings.creds.maskTitle">密钥不会进入界面</strong>
+                          <span data-i18n="settings.creds.maskBody">只显示来源与掩码；secret 不写入 catalog、日志或 sync_map.toml。</span>
+                        </p>
+                        <button class="button is-small" type="button" id="reveal-secret" aria-disabled="true">
+                          <span data-i18n="settings.creds.reveal">显示</span>
+                        </button>
+                      </div>
+                      <p class="help" data-i18n="settings.creds.priority">环境变量优先于 .env；.env 仅作回退，且为明文，请勿提交或打包。</p>
+                    </section>
+
+                    <section class="box block" aria-labelledby="strategy-h">
+                      <header class="block__head">
+                        <h2 id="strategy-h" data-i18n="settings.strategy.title">上传策略</h2>
+                        <span class="block__meta mono">S3 MULTIPART</span>
+                      </header>
+                      <div class="columns is-multiline is-variable is-2 form-grid">
+                        <div class="column is-half field">
+                          <span class="label is-small" data-i18n="settings.strategy.threshold">单 PUT 阈值</span>
+                          <p class="readout mono mb-1">48 MiB</p>
+                          <p class="help" data-i18n="settings.strategy.thresholdHint">≤ 48 MiB 单次 PutObject；超过才创建 multipart。</p>
+                        </div>
+                        <div class="column is-half field">
+                          <label class="label is-small" for="f-partsize" data-i18n="settings.strategy.part">分片大小</label>
+                          <div class="control">
+                            <div class="select is-small is-fullwidth">
+                              <select id="f-partsize">
+                                <option value="16">16 MiB</option>
+                                <option value="32">32 MiB</option>
+                                <option value="48" selected>48 MiB</option>
+                                <option value="64">64 MiB</option>
+                              </select>
+                            </div>
+                          </div>
+                          <p class="help" data-i18n="settings.strategy.partHint">下限 16 MiB；超过 10,000 片会自动增大。</p>
+                        </div>
+                        <div class="column is-full field">
+                          <span class="label is-small" data-i18n="settings.strategy.checksum">完整性</span>
+                          <ul class="ticks">
+                            <li><span class="icon is-small"><i data-lucide="check"></i></span><span data-i18n="settings.strategy.checksumBody">上传前计算整文件 SHA-256；multipart 逐片带 SHA-256，composite 仅作传输校验记录。</span></li>
+                          </ul>
+                        </div>
+                      </div>
+                      <div class="probe" id="probe" aria-live="polite"></div>
+                    </section>
+
+                    <section class="box block block--flush">
+                      <header class="block__head">
+                        <h2 data-i18n="settings.tools.title">原型工具</h2>
+                        <span class="block__meta mono">MOCK STATE</span>
+                      </header>
+                      <p class="help mb-2" data-i18n="settings.tools.body">所有数据保存在内存中，刷新页面即复位；此按钮只重置演示状态，不触达磁盘或网络。</p>
+                      <div class="typescale">
+                        <div class="typescale__head">
+                          <span class="field__label" data-i18n="settings.typescale.label">字号比例（仅原型）</span>
+                          <span class="mono typescale__readout" id="type-scale-readout">Standard · 1.2</span>
+                        </div>
+                        <div class="buttons has-addons are-small mb-0" role="group" data-i18n-aria="settings.typescale.aria">
+                          <button class="button is-small" type="button" data-type-scale="compact" aria-pressed="false">Compact · 1.125</button>
+                          <button class="button is-small" type="button" data-type-scale="standard" aria-pressed="true">Standard · 1.2</button>
+                          <button class="button is-small" type="button" data-type-scale="comfortable" aria-pressed="false">Comfortable · 1.25</button>
+                        </div>
+                        <p class="help" id="type-scale-note">正文 15.5px · 最小 10.75px · 行高 1.575</p>
+                      </div>
+                      <button class="button is-small mt-3" type="button" data-action="reset-demo">
+                        <span class="icon is-small"><i data-lucide="refresh-cw"></i></span>
+                        <span data-i18n="settings.tools.reset">重置演示数据</span>
+                      </button>
+                    </section>
+                  </div>
+
+                  <div class="settings__col">
+                    <section class="box block block--export" aria-labelledby="export-h">
+                      <header class="block__head">
+                        <h2 id="export-h" data-i18n="export.title">sync_map.toml</h2>
+                        <span class="block__meta mono">MANIFEST</span>
+                      </header>
+
+                      <div class="export-meta">
+                        <div><span class="export-meta__k" data-i18n="export.path">路径</span><span class="export-meta__v mono">./out/sync_map.toml</span></div>
+                        <div><span class="export-meta__k" data-i18n="export.size">大小</span><span class="export-meta__v mono" data-bind="export-size">1.4 KB</span></div>
+                        <div><span class="export-meta__k" data-i18n="export.entries">条目</span><span class="export-meta__v mono" data-bind="export-entries">6</span></div>
+                        <div><span class="export-meta__k" data-i18n="export.sha">文件 SHA-256</span><span class="export-meta__v mono" data-bind="export-sha">e7c0…9a41</span></div>
+                      </div>
+
+                      <div class="toml-head">
+                        <span class="mono">TOML PREVIEW</span>
+                        <span class="mono" data-i18n="export.readonly">字段名不翻译</span>
+                      </div>
+                      <pre class="toml" id="toml-preview" tabindex="0" aria-label="sync_map.toml 预览"><code id="toml-code"></code></pre>
+
+                      <div class="buttons are-small export-actions">
+                        <button class="button is-small is-primary" type="button" data-action="open-export">
+                          <span class="icon is-small"><i data-lucide="download"></i></span>
+                          <span data-i18n="export.open">导出并复制路径</span>
+                        </button>
+                        <button class="button is-small" type="button" data-action="copy-toml">
+                          <span class="icon is-small"><i data-lucide="copy"></i></span>
+                          <span data-i18n="export.copy">复制</span>
+                        </button>
+                        <button class="button is-small" type="button" data-action="download-toml">
+                          <span class="icon is-small"><i data-lucide="download"></i></span>
+                          <span data-i18n="export.download">下载</span>
+                        </button>
+                      </div>
+                      <p class="help" data-i18n="export.hint">只写入本地工作区；导出为原子写入，失败不会破坏上一版清单。</p>
+
+                      <article class="message winscp">
+                        <div class="message-header">
+                          <span>WinSCP</span>
+                          <span class="tag tag--warn" data-i18n="export.winscp.kicker">ONLY ONE FILE</span>
+                        </div>
+                        <div class="message-body">
+                          <ol class="steps">
+                            <li><span class="steps__no">1</span><span data-i18n="export.winscp.step1">打开本地导出目录，只取 sync_map.toml。</span></li>
+                            <li><span class="steps__no">2</span><span data-i18n="export.winscp.step2">用 WinSCP 复制到服务器的 left4dead2/addons/。</span></li>
+                            <li><span class="steps__no">3</span><span data-i18n="export.winscp.step3">客户端不需要 SSH/SFTP 凭据，也不修改 bucket_sync.toml。</span></li>
+                          </ol>
+                          <div class="target-path">
+                            <code class="mono">left4dead2/addons/sync_map.toml</code>
+                            <button class="button is-small" type="button" data-copy="left4dead2/addons/sync_map.toml" data-i18n-aria="export.winscp.copyAria" aria-label="复制目标路径">
+                              <span class="icon is-small"><i data-lucide="copy"></i></span>
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    </section>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <!-- ============================ margin ============================ -->
+            <aside class="margin" aria-label="图纸信息 / Sheet metadata" tabindex="0">
+              <section class="plate">
+                <header class="plate__head">
+                  <span class="mono">PLATE 01</span>
+                  <span class="mono" data-i18n="margin.plate">KEY MAP</span>
+                </header>
+                <div class="plate__map">
+                  <svg viewBox="0 0 240 156" role="img" aria-label="等高线示意图，非真实地图">
+                    <g class="contour">
+                      <path d="M-8 118c26-30 56-44 91-42s56 22 86 12 46-30 76-26"/>
+                      <path d="M-8 100c28-28 57-40 91-38s54 22 84 13 48-28 80-24"/>
+                      <path d="M-6 82c30-26 56-36 89-34s52 20 80 12 50-24 84-20"/>
+                      <path d="M-4 64c28-22 54-32 86-30s52 18 78 11 52-22 86-18"/>
+                      <path d="M-2 46c26-18 50-27 80-25s50 16 74 10 52-19 86-16"/>
+                    </g>
+                    <g class="contour contour--accent">
+                      <path d="M96 130c-14-10-18-24-12-36s18-18 34-17 27 10 29 22-6 22-18 27-23 8-33 4Z"/>
+                      <path d="M104 122c-10-8-12-18-7-26s13-12 24-11 19 7 20 15-5 15-14 19-17 5-23 3Z"/>
+                    </g>
+                    <g class="plate__labels">
+                      <text x="18" y="96">160</text><text x="150" y="44">200</text><text x="196" y="92">240</text>
+                      <text x="34" y="66">180</text><text x="116" y="146">120</text>
+                    </g>
+                    <g class="crosshair"><path d="M120 0v8M120 156v-8M0 78h8M240 78h-8"/></g>
+                    <g class="pin pin--a"><circle cx="123" cy="96" r="7"/><circle cx="123" cy="96" r="2"/><text x="134" y="99">A</text></g>
+                    <g class="pin pin--b"><circle cx="70" cy="58" r="5"/><text x="78" y="61">B</text></g>
+                    <g class="pin pin--c"><circle cx="184" cy="111" r="5"/><text x="192" y="114">C</text></g>
+                    <g class="plate__north"><path d="M212 22l6 14-6-3-6 3Z"/><text x="210" y="16">N</text></g>
+                    <g class="plate__scale">
+                      <path d="M18 150h56M18 147v6M46 147v4M74 147v6"/>
+                      <text x="82" y="153">0 — 2 MiB</text>
+                    </g>
+                  </svg>
+                </div>
+                <dl class="plate__meta">
+                  <div><dt>DATUM</dt><dd>l4d2-stage-mirror</dd></div>
+                  <div><dt>SCALE</dt><dd>48 MiB / part</dd></div>
+                  <div><dt>PROJ</dt><dd>S3 · path-style</dd></div>
+                </dl>
+                <p class="plate__cap" data-i18n="margin.plate.caption">示意图：条目 A–C 为占位坐标，不代表真实地理数据。</p>
+              </section>
+
+              <section class="margin-block">
+                <header class="margin-block__head">
+                  <h2 data-i18n="margin.cache">Catalog 缓存</h2>
+                  <span class="mono">CACHE</span>
+                </header>
+                <div class="cachebar" aria-hidden="true">
+                  <span class="cachebar__fill" data-meter="cache" style="--w:96%"></span>
+                  <span class="cachebar__ticks"></span>
+                </div>
+                <dl class="margin-rows">
+                  <div><dt data-i18n="margin.cache.hit">命中率</dt><dd data-bind="cache-hit">96%</dd></div>
+                  <div><dt data-i18n="margin.cache.objects">对象</dt><dd data-bind="cache-objects">9</dd></div>
+                  <div><dt data-i18n="margin.cache.refreshed">最近刷新</dt><dd data-bind="cache-age">4 分钟前</dd></div>
+                  <div><dt data-i18n="margin.cache.lastRemote">最近远端调用</dt><dd class="mono">HeadObject ×2</dd></div>
+                </dl>
+                <button class="button is-small btn--wide" type="button" data-action="refresh-catalog">
+                  <span class="icon is-small"><i data-lucide="refresh-cw"></i></span>
+                  <span data-i18n="margin.cache.action">刷新远端状态</span>
+                </button>
+                <p class="help" data-i18n="margin.cache.note">只刷新选中对象或当前页；不会自动 List 整个桶。</p>
+              </section>
+
+              <section class="margin-block margin-block--notes">
+                <header class="margin-block__head">
+                  <h2 data-i18n="margin.notes">作业备注</h2>
+                  <span class="mono">NOTES</span>
+                </header>
+                <ol class="notes">
+                  <li data-i18n="margin.note1">dest 省略时落到 left4dead2/addons/&lt;basename&gt;；以 / 结尾表示目录，否则为重命名。</li>
+                  <li data-i18n="margin.note2">停用条目不参与发布，但导出时保留 sync = false。</li>
+                  <li data-i18n="margin.note3">同一 dest 的两个启用条目会阻止导出，先停用其中一条。</li>
+                </ol>
+                <div class="stamp" aria-hidden="true">
+                  <span>QC</span><span>PASSED</span><span class="stamp__no">No. 0412</span>
+                </div>
+              </section>
+            </aside>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <!-- ============================== status bar ============================== -->
+    <footer class="statusbar" role="contentinfo">
+      <span class="statusbar__cell"><span class="led led--sm" data-led="link"></span><span data-bind="status-key">READY</span></span>
+      <span class="statusbar__cell statusbar__cell--path"><span class="icon is-small"><i data-lucide="folder"></i></span>C:\bucket-sync\workspace</span>
+      <span class="statusbar__spacer"></span>
+      <span class="statusbar__cell" data-bind="status-cache">catalog 9 objects · 96% hit</span>
+      <span class="statusbar__cell" data-bind="status-lang">zh-CN</span>
+      <span class="statusbar__cell statusbar__cell--muted">v0.4.2-prototype</span>
+    </footer>
+  </div>
+
+  <div class="toasts" id="toasts" role="region" aria-live="polite" aria-label="通知 / Notifications"></div>
+
+  <!-- Bulma modal host: JS toggles .is-active and aria-hidden -->
+  <div class="modal" id="dialog-layer" aria-hidden="true">
+    <div class="modal-background" data-dialog-dismiss="scrim"></div>
+    <div class="modal-card" id="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"></div>
+  </div>
+
+  <noscript>
+    <p class="noscript">此原型需要 JavaScript。 / This prototype requires JavaScript.</p>
+  </noscript>
+
+  <!-- Lucide 1.86.0 (CDN, vendored fallback) -->
+  <script src="https://cdn.jsdelivr.net/npm/lucide@1.86.0/dist/umd/lucide.min.js"></script>
+  <script>
+    if (!window.lucide) { document.write('<script src="vendor/lucide.min.js"><\/script>'); }
+  </script>
+  <script src="app.js"></script>
+</body>
+</html>

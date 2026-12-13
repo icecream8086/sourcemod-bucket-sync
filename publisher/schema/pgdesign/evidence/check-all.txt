@@ -1,0 +1,153 @@
+++ sudo -u mathlab -H sudo /usr/local/sbin/mathctl pgdesign check --all --project-config /work/pgdesign.toml
+PASS  consequential-grant-agreement    every escaping grant sits on a consequential command
+PASS  effects-bypass                   no direct effect calls bypass ctx.Effects()
+PASS  nf                               no normal form violations
+PASS  observe-allowlist-breadth        no single-token proc_observe_allowlist prefixes
+WARN  validation                       7 validation warning(s) (revision registry_present:11b15e22bf2d703c56a3c24a71080cdd863776ebe5cba939f09da86bdf0efa2a)
+        [warn] [W002] schema_migrations: orphan table: no FK relationships (neither referencing nor referenced)
+        [warn] [W003] profile_capabilities: 4 boolean columns suggest an enum/state machine
+        [warn] [W005] schema_migrations: missing created_at column
+        [warn] [W005] objects: missing created_at column
+        [warn] [W005] profile_capabilities: missing created_at column
+        [warn] [W005] upload_parts: missing created_at column
+        [warn] [W014] profiles: deleting from "main.profiles" cascades to 6 tables: main.entries, main.objects, main.profile_capabilities, main.profile_capability_degraded, main.upload_sessions, main.upload_parts
+PASS  build                            all build outputs are fresh
+WARN  coverage                         14 coverage issue(s) found
+        [warn] [C100] schema_migrations: table has no check constraints
+        [warn] [C104] entries: consider index on [profile_id, created_at] for filtered joins on "profiles"
+        [warn] [C104] entries: consider index on [profile_id, updated_at] for filtered joins on "profiles"
+        [warn] [C104] objects: consider index on [profile_id, created_at] for filtered joins on "profiles"
+        [warn] [C104] objects: consider index on [profile_id, updated_at] for filtered joins on "profiles"
+        [warn] [C104] profile_capabilities: consider index on [profile_id, created_at] for filtered joins on "profiles"
+        [warn] [C104] profile_capabilities: consider index on [profile_id, updated_at] for filtered joins on "profiles"
+        [warn] [C104] profile_capability_degraded: consider index on [profile_id, created_at] for filtered joins on "profiles"
+        [warn] [C104] profile_capability_degraded: consider index on [profile_id, updated_at] for filtered joins on "profiles"
+        [warn] [C104] upload_sessions: consider index on [profile_id, created_at] for filtered joins on "profiles"
+        [warn] [C104] upload_sessions: consider index on [profile_id, updated_at] for filtered joins on "profiles"
+        [warn] [C104] upload_parts: consider index on [session_id, created_at] for filtered joins on "upload_sessions"
+        [warn] [C104] upload_parts: consider index on [session_id, updated_at] for filtered joins on "upload_sessions"
+        [warn] [C103] schema_migrations: table has no foreign key relationships (orphan)
+WARN  design                           39 design issue(s) found
+        [warn] [W014] profiles: deleting from "main.profiles" cascades to 6 tables: main.entries, main.objects, main.profile_capabilities, main.profile_capability_degraded, main.upload_sessions, main.upload_parts
+        [warn] [I001] profiles: natural key candidate: (bucket, endpoint, path_style, region) — differs from PK (id)
+        [warn] [I001] upload_sessions: natural key candidate: (upload_id) — differs from PK (id)
+        [warn] [I002] profiles.name: column profiles.name is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] profiles.created_at: column profiles.created_at is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] profiles.updated_at: column profiles.updated_at is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] schema_migrations.applied_at: column schema_migrations.applied_at is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] schema_migrations.app_version: column schema_migrations.app_version is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] schema_migrations.checksum: column schema_migrations.checksum is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] entries.sha256: column entries.sha256 is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] entries.local_path: column entries.local_path is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] entries.size: column entries.size is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] entries.origin: column entries.origin is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] entries.revision: column entries.revision is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] entries.needs_reexport: column entries.needs_reexport is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] entries.created_at: column entries.created_at is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] entries.updated_at: column entries.updated_at is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] objects.size: column objects.size is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] objects.etag: column objects.etag is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] objects.checksum_sha256: column objects.checksum_sha256 is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] objects.checksum_level: column objects.checksum_level is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] objects.last_modified: column objects.last_modified is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] objects.last_seen_at: column objects.last_seen_at is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] objects.state: column objects.state is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] objects.drift: column objects.drift is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] profile_capabilities.probe_version: column profile_capabilities.probe_version is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] profile_capabilities.probed_at: column profile_capabilities.probed_at is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] profile_capabilities.s3_standard: column profile_capabilities.s3_standard is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] profile_capabilities.sha256_single_put: column profile_capabilities.sha256_single_put is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] profile_capabilities.sha256_multipart_part: column profile_capabilities.sha256_multipart_part is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] profile_capabilities.multipart: column profile_capabilities.multipart is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] upload_sessions.size: column upload_sessions.size is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] upload_sessions.part_size: column upload_sessions.part_size is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] upload_sessions.attempts: column upload_sessions.attempts is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] upload_sessions.created_at: column upload_sessions.created_at is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] upload_sessions.updated_at: column upload_sessions.updated_at is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] upload_parts.checksum_sha256: column upload_parts.checksum_sha256 is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] upload_parts.size: column upload_parts.size is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] upload_parts.updated_at: column upload_parts.updated_at is not referenced by any constraint, index, policy, or generated column
+SKIP  imports                          no [imports] declared
+PASS  revision                         all artifacts carry the current revision registry_present:11b15e22bf2d703c56a3c24a71080cdd863776ebe5cba939f09da86bdf0efa2a
+PASS  structural                       no structural issues found
+SKIP  workload                         no database URL configured (set database.url in pgdesign.toml or PGDESIGN_DB env)
+++ chk_rc=1
+++ echo '[check --all rc=1]'
+[check --all rc=1]
+++ sudo -u mathlab -H sudo /usr/local/sbin/mathctl pgdesign check --all --project-config /work/pgdesign.toml --ignore-warnings
+PASS  consequential-grant-agreement    every escaping grant sits on a consequential command
+PASS  effects-bypass                   no direct effect calls bypass ctx.Effects()
+PASS  nf                               no normal form violations
+PASS  observe-allowlist-breadth        no single-token proc_observe_allowlist prefixes
+WARN  validation                       7 validation warning(s) (revision registry_present:11b15e22bf2d703c56a3c24a71080cdd863776ebe5cba939f09da86bdf0efa2a)
+        [warn] [W002] schema_migrations: orphan table: no FK relationships (neither referencing nor referenced)
+        [warn] [W003] profile_capabilities: 4 boolean columns suggest an enum/state machine
+        [warn] [W005] schema_migrations: missing created_at column
+        [warn] [W005] objects: missing created_at column
+        [warn] [W005] profile_capabilities: missing created_at column
+        [warn] [W005] upload_parts: missing created_at column
+        [warn] [W014] profiles: deleting from "main.profiles" cascades to 6 tables: main.entries, main.objects, main.profile_capabilities, main.profile_capability_degraded, main.upload_sessions, main.upload_parts
+PASS  build                            all build outputs are fresh
+WARN  coverage                         14 coverage issue(s) found
+        [warn] [C100] schema_migrations: table has no check constraints
+        [warn] [C104] entries: consider index on [profile_id, created_at] for filtered joins on "profiles"
+        [warn] [C104] entries: consider index on [profile_id, updated_at] for filtered joins on "profiles"
+        [warn] [C104] objects: consider index on [profile_id, created_at] for filtered joins on "profiles"
+        [warn] [C104] objects: consider index on [profile_id, updated_at] for filtered joins on "profiles"
+        [warn] [C104] profile_capabilities: consider index on [profile_id, created_at] for filtered joins on "profiles"
+        [warn] [C104] profile_capabilities: consider index on [profile_id, updated_at] for filtered joins on "profiles"
+        [warn] [C104] profile_capability_degraded: consider index on [profile_id, created_at] for filtered joins on "profiles"
+        [warn] [C104] profile_capability_degraded: consider index on [profile_id, updated_at] for filtered joins on "profiles"
+        [warn] [C104] upload_sessions: consider index on [profile_id, created_at] for filtered joins on "profiles"
+        [warn] [C104] upload_sessions: consider index on [profile_id, updated_at] for filtered joins on "profiles"
+        [warn] [C104] upload_parts: consider index on [session_id, created_at] for filtered joins on "upload_sessions"
+        [warn] [C104] upload_parts: consider index on [session_id, updated_at] for filtered joins on "upload_sessions"
+        [warn] [C103] schema_migrations: table has no foreign key relationships (orphan)
+WARN  design                           39 design issue(s) found
+        [warn] [W014] profiles: deleting from "main.profiles" cascades to 6 tables: main.entries, main.objects, main.profile_capabilities, main.profile_capability_degraded, main.upload_sessions, main.upload_parts
+        [warn] [I001] profiles: natural key candidate: (bucket, endpoint, path_style, region) — differs from PK (id)
+        [warn] [I001] upload_sessions: natural key candidate: (upload_id) — differs from PK (id)
+        [warn] [I002] profiles.name: column profiles.name is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] profiles.created_at: column profiles.created_at is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] profiles.updated_at: column profiles.updated_at is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] schema_migrations.applied_at: column schema_migrations.applied_at is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] schema_migrations.app_version: column schema_migrations.app_version is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] schema_migrations.checksum: column schema_migrations.checksum is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] entries.sha256: column entries.sha256 is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] entries.local_path: column entries.local_path is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] entries.size: column entries.size is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] entries.origin: column entries.origin is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] entries.revision: column entries.revision is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] entries.needs_reexport: column entries.needs_reexport is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] entries.created_at: column entries.created_at is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] entries.updated_at: column entries.updated_at is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] objects.size: column objects.size is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] objects.etag: column objects.etag is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] objects.checksum_sha256: column objects.checksum_sha256 is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] objects.checksum_level: column objects.checksum_level is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] objects.last_modified: column objects.last_modified is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] objects.last_seen_at: column objects.last_seen_at is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] objects.state: column objects.state is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] objects.drift: column objects.drift is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] profile_capabilities.probe_version: column profile_capabilities.probe_version is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] profile_capabilities.probed_at: column profile_capabilities.probed_at is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] profile_capabilities.s3_standard: column profile_capabilities.s3_standard is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] profile_capabilities.sha256_single_put: column profile_capabilities.sha256_single_put is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] profile_capabilities.sha256_multipart_part: column profile_capabilities.sha256_multipart_part is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] profile_capabilities.multipart: column profile_capabilities.multipart is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] upload_sessions.size: column upload_sessions.size is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] upload_sessions.part_size: column upload_sessions.part_size is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] upload_sessions.attempts: column upload_sessions.attempts is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] upload_sessions.created_at: column upload_sessions.created_at is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] upload_sessions.updated_at: column upload_sessions.updated_at is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] upload_parts.checksum_sha256: column upload_parts.checksum_sha256 is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] upload_parts.size: column upload_parts.size is not referenced by any constraint, index, policy, or generated column
+        [warn] [I002] upload_parts.updated_at: column upload_parts.updated_at is not referenced by any constraint, index, policy, or generated column
+SKIP  imports                          no [imports] declared
+PASS  revision                         all artifacts carry the current revision registry_present:11b15e22bf2d703c56a3c24a71080cdd863776ebe5cba939f09da86bdf0efa2a
+PASS  structural                       no structural issues found
+SKIP  workload                         no database URL configured (set database.url in pgdesign.toml or PGDESIGN_DB env)
+++ chki_rc=0
+++ echo '[check --all --ignore-warnings rc=0]'
+[check --all --ignore-warnings rc=0]
+++ set +x

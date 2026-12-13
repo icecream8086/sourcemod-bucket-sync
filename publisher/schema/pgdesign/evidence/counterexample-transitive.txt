@@ -1,0 +1,37 @@
+++ sudo -u mathlab -H sudo /usr/local/sbin/mathctl pgdesign generate --strict-nf /work/schema.toml
+error[W102]: 3NF violation: 'profile_id' -> 'profile_name' where profile_id is not a superkey and profile_name is not prime. Transitive dependency.
+  --> entries:profile_name
+  = Counterexample showing redundancy from {profile_id} -> {profile_name}:
+  | created_at | dest | id | key | local_path | needs_reexport | origin | profile_id | profile_name | revision | sha256 | size | status | sync | updated_at |
+  | created_at1 | dest1 | id1 | key1 | local_path1 | needs_reexport1 | origin1 | profile_id1 | profile_name1 | revision1 | sha2561 | size1 | status1 | sync1 | updated_at1 |
+  | created_at2 | dest2 | id2 | key2 | local_path2 | needs_reexport2 | origin2 | profile_id1 | profile_name1 | revision2 | sha2562 | size2 | status2 | sync2 | updated_at2 |
+  | created_at3 | dest3 | id3 | key3 | local_path3 | needs_reexport3 | origin3 | profile_id3 | profile_name3 | revision3 | sha2563 | size3 | status3 | sync3 | updated_at3 |
+  (profile_name is redundantly repeated for the same profile_id value)
+
+error[W103]: BCNF violation: 'profile_id' -> 'profile_name' where profile_id is not a superkey.
+  --> entries:profile_name
+  = Counterexample showing redundancy from {profile_id} -> {profile_name}:
+  | created_at | dest | id | key | local_path | needs_reexport | origin | profile_id | profile_name | revision | sha256 | size | status | sync | updated_at |
+  | created_at1 | dest1 | id1 | key1 | local_path1 | needs_reexport1 | origin1 | profile_id1 | profile_name1 | revision1 | sha2561 | size1 | status1 | sync1 | updated_at1 |
+  | created_at2 | dest2 | id2 | key2 | local_path2 | needs_reexport2 | origin2 | profile_id1 | profile_name1 | revision2 | sha2562 | size2 | status2 | sync2 | updated_at2 |
+  | created_at3 | dest3 | id3 | key3 | local_path3 | needs_reexport3 | origin3 | profile_id3 | profile_name3 | revision3 | sha2563 | size3 | status3 | sync3 | updated_at3 |
+  (profile_name is redundantly repeated for the same profile_id value)
+
+info: Decomposition suggestion (Bernstein's synthesis).
+  --> entries
+  = Suggested decomposition: id(created_at, dest, id, key, local_path, needs_reexport, origin, profile_id, revision, sha256, size, status, sync, updated_at); profile_id(profile_id, profile_name)
+
+info: BCNF decomposition suggestion.
+  --> entries
+  = BCNF decomposition (lossless-join, may lose FDs): entries_1(profile_id, profile_name); entries_2(created_at, dest, id, key, local_path, needs_reexport, origin, profile_id, revision, sha256, size, status, sync, updated_at)
+
+info: BCNF decomposition loses functional dependencies: {id} -> {created_at, dest, key, local_path, needs_reexport, origin, profile_id, revision, sha256, size, status, sync, updated_at}
+  --> entries
+
+info: No functional dependencies declared. NF audit skipped.
+  --> profile_capability_degraded
+error: --strict-nf: normal form violations found, refusing to generate DDL
+++ rc=1
+++ echo '[counterexample generate rc=1]'
+[counterexample generate rc=1]
+++ set +x

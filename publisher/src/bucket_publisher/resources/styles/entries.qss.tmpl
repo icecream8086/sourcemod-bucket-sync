@@ -1,0 +1,335 @@
+/* Entries page - field-operations ledger sheet.
+ *
+ * Per-view fragment (see styles/README.md): every selector is scoped to this
+ * page's #entries... object names; shared chrome lives in style.qss.tmpl.
+ * Hard 1px rules, mono metadata, uppercase stamps, orange signal accents,
+ * lime OK; no rounded corners, no soft shadows.
+ */
+
+QFrame#entriesBody {
+    background: transparent;
+    border: none;
+}
+
+/* ---------- toolbar ---------- */
+QFrame#entriesToolbar {
+    background: $paper_sunk;
+    border: 1px solid $ink;
+    border-radius: 0px;
+}
+
+QPushButton#entriesAddButton,
+QPushButton#entriesImportButton,
+QPushButton#entriesExportButton,
+QPushButton#entriesDeleteButton {
+    background: transparent;
+    border: 1px solid $ink;
+    border-radius: 0px;
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    padding: 4px 10px;
+}
+
+QPushButton#entriesAddButton {
+    background: $ink;
+    color: $paper;
+}
+
+QPushButton#entriesAddButton:hover,
+QPushButton#entriesImportButton:hover,
+QPushButton#entriesExportButton:hover,
+QPushButton#entriesDeleteButton:hover {
+    background: $signal;
+    border-color: $signal_dark;
+    color: $paper_raised;
+}
+
+QPushButton#entriesDeleteButton:hover {
+    background: $signal_dark;
+}
+
+QPushButton#entriesAddButton:disabled,
+QPushButton#entriesImportButton:disabled,
+QPushButton#entriesExportButton:disabled,
+QPushButton#entriesDeleteButton:disabled {
+    background: $paper_sunk;
+    border-color: $rule_strong;
+    color: $ink_4;
+}
+
+#entriesToolbar QLineEdit#entrySearch {
+    background: $paper;
+    border: 1px solid $rule_strong;
+    border-radius: 0px;
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    padding: 4px 8px;
+}
+
+#entriesToolbar QLineEdit#entrySearch:focus {
+    border-color: $focus_ring;
+}
+
+/* ---------- status count chips ---------- */
+QFrame#entriesChips {
+    background: transparent;
+    border: none;
+}
+
+QFrame#entriesChips QPushButton {
+    background: transparent;
+    border: 1px solid $rule_strong;
+    border-radius: 0px;
+    color: $ink_2;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    padding: 3px 8px;
+}
+
+QFrame#entriesChips QPushButton:hover {
+    border-color: $signal;
+    color: $ink;
+}
+
+QFrame#entriesChips QPushButton:checked {
+    background: $ink;
+    border-color: $ink;
+    color: $paper;
+}
+
+QFrame#entriesChips QPushButton:checked:hover {
+    background: $signal_dark;
+    border-color: $signal_dark;
+    color: $paper_raised;
+}
+
+/* ---------- busy ---------- */
+QProgressBar#entriesBusy {
+    background: $paper_sunk;
+    border: 1px solid $rule;
+    max-height: 3px;
+}
+
+QProgressBar#entriesBusy::chunk {
+    background: $signal;
+}
+
+/* ---------- issue banner (shared Banner widget, scoped) ---------- */
+QFrame#entriesBody QFrame#banner {
+    border-radius: 0px;
+}
+
+QFrame#entriesBody QFrame#banner[tone="warning"] {
+    background: $paper_sunk;
+    border: 1px solid $signal;
+    border-left: 4px solid $signal;
+}
+
+QFrame#entriesBody QFrame#banner[tone="info"] {
+    background: $paper_sunk;
+    border: 1px solid $rule_strong;
+    border-left: 4px solid $lime;
+}
+
+QLabel#entriesMessage {
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QLabel#entriesMessage[tone="warning"] {
+    color: $signal_dark;
+}
+
+QLabel#entriesMessage[tone="info"] {
+    color: $ink_2;
+}
+
+/* ---------- ledger table ---------- */
+QFrame#entriesTableCard {
+    background: $paper_raised;
+    border: 1px solid $ink;
+    border-radius: 0px;
+}
+
+QTableView#entriesTable {
+    background: $paper_raised;
+    alternate-background-color: $paper_raised;
+    border: none;
+    gridline-color: $rule;
+    selection-background-color: $signal;
+    selection-color: $paper_raised;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    outline: 0;
+}
+
+QTableView#entriesTable::item {
+    border: none;
+    border-bottom: 1px solid $rule;
+    padding: 0px 8px;
+}
+
+QTableView#entriesTable::item:selected {
+    background: $signal;
+    color: $paper_raised;
+    border-bottom: 1px solid $signal_dark;
+}
+
+QHeaderView#entriesTableHeader::section {
+    background: $paper_sunk;
+    color: $ink_3;
+    border: none;
+    border-bottom: 1px solid $ink;
+    border-right: 1px solid $rule;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    font-weight: bold;
+    padding: 3px 8px;
+}
+
+QHeaderView#entriesTableHeader::section:hover {
+    background: $paper_deep;
+    color: $ink;
+}
+
+QTableView#entriesTable QScrollBar:vertical {
+    background: $paper_sunk;
+    width: 10px;
+    margin: 0;
+    border: none;
+    border-left: 1px solid $rule;
+}
+
+QTableView#entriesTable QScrollBar::handle:vertical {
+    background: $rule_strong;
+    min-height: 24px;
+    border: none;
+    border-radius: 0px;
+}
+
+QTableView#entriesTable QScrollBar:horizontal {
+    background: $paper_sunk;
+    height: 10px;
+    margin: 0;
+    border: none;
+    border-top: 1px solid $rule;
+}
+
+QTableView#entriesTable QScrollBar::handle:horizontal {
+    background: $rule_strong;
+    min-width: 24px;
+    border: none;
+    border-radius: 0px;
+}
+
+QTableView#entriesTable QScrollBar::add-line,
+QTableView#entriesTable QScrollBar::sub-line {
+    width: 0px;
+    height: 0px;
+    background: transparent;
+}
+
+/* ---------- footer: count + legend ---------- */
+QFrame#entriesFoot {
+    background: $paper_sunk;
+    border: none;
+    border-top: 1px solid $ink;
+}
+
+QLabel#entriesFootCount {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QFrame#entriesLegend {
+    background: transparent;
+    border: none;
+}
+
+QFrame#entriesLegend QLabel {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QFrame#entriesLegendDraft {
+    background: transparent;
+    border: 1px dashed $ink_3;
+}
+
+QFrame#entriesLegendUploaded {
+    background: $lime;
+    border: 1px solid $ink;
+}
+
+QFrame#entriesLegendFailed {
+    background: $signal;
+    border: 1px solid $signal;
+}
+
+QFrame#entriesLegendDisabled {
+    background: $paper_deep;
+    border: 1px solid $rule_strong;
+}
+
+QLabel#entriesNote {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+/* ---------- empty state ---------- */
+QFrame#entriesEmpty {
+    background: $paper_raised;
+    border: 1px dashed $rule_strong;
+    border-radius: 0px;
+}
+
+QLabel#entriesEmptyTitle {
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    font-weight: bold;
+}
+
+QLabel#entriesEmptyBody {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QPushButton#entriesEmptyAction {
+    background: $ink;
+    border: 1px solid $ink;
+    border-radius: 0px;
+    color: $paper;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    padding: 4px 12px;
+}
+
+QPushButton#entriesEmptyAction:hover {
+    background: $signal;
+    border-color: $signal_dark;
+    color: $paper_raised;
+}
+
+QPushButton#entriesEmptyImport {
+    background: transparent;
+    border: 1px solid $ink;
+    border-radius: 0px;
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    padding: 4px 12px;
+}
+
+QPushButton#entriesEmptyImport:hover {
+    background: $signal;
+    border-color: $signal_dark;
+    color: $paper_raised;
+}

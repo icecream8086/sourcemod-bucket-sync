@@ -1,0 +1,271 @@
+/* Settings / Export page fragment (owner: settings-design, task-14).
+ *
+ * Only #settings... selectors: shell chrome and shared widgets stay in
+ * resources/style.qss.tmpl; every colour/size below is an existing token from
+ * ui/theme/tokens.py. Field-sheet language: hard 1px rules, mono metadata,
+ * uppercase stamps, orange signal accents, lime only for "exported OK",
+ * no rounded corners, no drop shadows.
+ */
+
+/* ---------- body / columns ---------- */
+
+QFrame#settingsBody {
+    background: transparent;
+    border: none;
+}
+
+QWidget#settingsGrid,
+QWidget#settingsColumn {
+    background: transparent;
+}
+
+/* ---------- blocks ---------- */
+
+QFrame#settingsCard {
+    background: $paper_raised;
+    border: 1px solid $rule_strong;
+}
+
+QFrame#settingsDangerCard {
+    background: $paper_sunk;
+    border: 1px dashed $signal_dark;
+}
+
+QLabel#settingsCardTitle {
+    color: $ink;
+    font-family: "$font_ui";
+    font-size: ${fs_body}px;
+    font-weight: bold;
+}
+
+QFrame#settingsDangerCard QLabel#settingsCardTitle {
+    color: $signal_dark;
+}
+
+QLabel#settingsCardMeta {
+    color: $ink_4;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QFrame#settingsRule {
+    background: $rule;
+    border: none;
+}
+
+/* ---------- field rows ---------- */
+
+QLabel#settingsFieldLabel {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLineEdit#settingsValueEdit {
+    background: $paper_sunk;
+    border: 1px solid $rule_strong;
+    color: $ink_2;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    padding: 4px 7px;
+    selection-background-color: $signal;
+    selection-color: $paper_raised;
+}
+
+QLineEdit#settingsValueEdit:focus {
+    border-color: $focus_ring;
+}
+
+QLabel#settingsValueLabel,
+QLabel#settingsCounts {
+    color: $ink_2;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QLabel#settingsEmpty {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QLabel#settingsNote {
+    color: $ink_3;
+    font-family: "$font_ui";
+    font-size: ${fs_micro}px;
+}
+
+QLabel#settingsDangerBody {
+    color: $ink_2;
+    font-family: "$font_ui";
+    font-size: ${fs_micro}px;
+}
+
+/* ---------- actions ---------- */
+
+QPushButton#settingsReloadButton,
+QPushButton#settingsBucketsButton,
+QPushButton#settingsPreviewButton {
+    padding: 4px 9px;
+    font-size: ${fs_stamp}px;
+}
+
+QPushButton#settingsFontButton {
+    background: $paper_raised;
+    border: 1px solid $rule_strong;
+    color: $ink;
+    padding: 4px 9px;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    letter-spacing: 0.04em;
+}
+
+QPushButton#settingsFontButton:hover {
+    border-color: $ink;
+    background: $paper_sunk;
+}
+
+QPushButton#settingsExportButton {
+    background: $signal;
+    border: 1px solid $signal_dark;
+    color: $paper_raised;
+}
+
+QPushButton#settingsExportButton:hover {
+    background: $signal_dark;
+    border-color: $signal_dark;
+    color: $paper_raised;
+}
+
+QPushButton#settingsExportButton:disabled {
+    background: $paper_sunk;
+    border-color: $rule_strong;
+    color: $ink_4;
+}
+
+QPushButton#settingsClearButton {
+    background: $paper_sunk;
+    border: 1px solid $signal_dark;
+    color: $signal_dark;
+}
+
+QPushButton#settingsClearButton:hover {
+    background: $signal;
+    border-color: $signal_dark;
+    color: $paper_raised;
+}
+
+/* ---------- export metadata grid ---------- */
+
+QWidget#settingsExportGrid {
+    background: transparent;
+}
+
+QFrame#settingsExportCell {
+    background: transparent;
+    border: none;
+    border-left: 1px solid $rule;
+    padding-left: 9px;
+}
+
+QLabel#settingsExportKey {
+    color: $ink_4;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#settingsExportValue {
+    color: $ink_2;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+/* ---------- plan preview ---------- */
+
+QFrame#settingsPlan {
+    background: $paper_sunk;
+    border: none;
+    border-left: 3px solid $signal;
+}
+
+QLabel#settingsPlanSummary {
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QLabel#settingsPlanIssues {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+/* ---------- result / error strips ---------- */
+
+QFrame#settingsResult {
+    background: $paper_sunk;
+    border: 1px solid $ink;
+}
+
+QFrame#settingsResult[state="ok"] {
+    background: $lime;
+    border-color: $ink;
+}
+
+QFrame#settingsResult[state="error"] {
+    background: $signal;
+    border-color: $signal_dark;
+}
+
+QLabel#settingsResultText {
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QFrame#settingsResult[state="ok"] QLabel#settingsResultText {
+    color: $ok_text;
+}
+
+QFrame#settingsResult[state="error"] QLabel#settingsResultText {
+    color: $paper_raised;
+}
+
+QFrame#settingsBanner {
+    background: $paper_sunk;
+    border: 1px solid $ink;
+    border-left: 4px solid $signal;
+}
+
+QFrame#settingsBanner[tone="error"] {
+    background: $signal;
+    border-color: $signal_dark;
+}
+
+QLabel#settingsBannerText {
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QFrame#settingsBanner[tone="error"] QLabel#settingsBannerText {
+    color: $paper_raised;
+}
+
+/* ---------- busy track + footnote ---------- */
+
+QProgressBar#settingsBusy {
+    background: $paper_sunk;
+    border: none;
+    max-height: 4px;
+}
+
+QProgressBar#settingsBusy::chunk {
+    background: $signal;
+}
+
+QLabel#settingsFootNote {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}

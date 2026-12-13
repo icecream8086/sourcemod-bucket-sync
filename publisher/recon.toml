@@ -1,0 +1,16 @@
+# gui-recon: annotation + Z3 reconciliation for the publisher code.
+# Run from publisher/ with src and tools importable:
+#   set PYTHONPATH=src;tools
+#   .venv\Scripts\python.exe -m gui_recon check --config recon.toml
+#
+# tests/test_recon.py runs the same command and fails the suite on any error.
+[recon]
+modules = ["bucket_publisher.recon_spec"]
+fail_on = "warning"
+z3_timeout_ms = 5000
+
+[recon.naming]
+action = '^{component}\.[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$'
+
+[recon.ignore]
+codes = ["NAME_SIMILAR"]

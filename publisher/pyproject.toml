@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bucket-publisher"
+version = "0.1.0"
+description = "Bucket Sync Publisher - Windows desktop client for publishing a sync_map.toml"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Proprietary" }
+authors = [{ name = "Bucket Sync" }]
+dependencies = [
+    "PySide6-Essentials>=6.8",
+    "SQLAlchemy>=2.0",
+    "boto3>=1.34",
+    "tomlkit>=0.12",
+    "platformdirs>=4",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-qt>=4.4",
+]
+
+[project.scripts]
+bucket-publisher = "bucket_publisher.app:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["bucket_publisher*"]
+
+[tool.setuptools.package-data]
+bucket_publisher = [
+    "resources/*.tmpl",
+    "resources/styles/*.qss.tmpl",
+    "resources/locales/*.json",
+    "resources/geo/*.geojson",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+qt_api = "pyside6"
+addopts = "-ra"
+filterwarnings = ["ignore::DeprecationWarning"]

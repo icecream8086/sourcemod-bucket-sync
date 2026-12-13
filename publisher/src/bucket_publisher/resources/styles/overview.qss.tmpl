@@ -1,0 +1,503 @@
+/* Overview dashboard - field-sheet fragment.
+ *
+ * Rendered after resources/style.qss.tmpl, with the same string.Template
+ * tokens. Every selector is scoped to an #overview... object name so this
+ * page can never restyle the shell or another page.
+ *
+ * Language: hard 1px rules, no rounded corners, mono metadata, orange signal
+ * for failures/actions and lime for the uploaded/accepted state.
+ */
+
+/* ---------- page body ---------- */
+QFrame#overviewBody {
+    background: transparent;
+    border: none;
+}
+
+QProgressBar#overviewBusy {
+    background: $paper_sunk;
+    border: none;
+    max-height: 3px;
+}
+
+QProgressBar#overviewBusy::chunk {
+    background: $signal;
+}
+
+/* ---------- active bucket hero ---------- */
+QFrame#overviewHero {
+    background: $paper_raised;
+    border: 1px solid $ink;
+    border-left: 4px solid $signal;
+}
+
+QLabel#overviewHeroKicker {
+    color: $signal_dark;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#overviewHeroCode {
+    color: $ink_4;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#overviewHeroName {
+    color: $ink;
+    font-family: "$font_ui";
+    font-size: ${fs_h2}px;
+    font-weight: bold;
+}
+
+QLabel#overviewHeroNote {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QFrame#overviewHeroCells {
+    background: transparent;
+    border-top: 1px solid $rule;
+}
+
+QFrame#overviewHeroCell {
+    background: transparent;
+    border: none;
+    border-left: 1px solid $rule;
+}
+
+QFrame#overviewHeroCell[first="true"] {
+    border-left: none;
+}
+
+QLabel#overviewHeroCellLabel {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#overviewHeroCellValue {
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QLabel#overviewHeroState {
+    background: $paper_sunk;
+    border: 1px dashed $rule_strong;
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    padding: 2px 8px;
+}
+
+QLabel#overviewHeroState[state="active"] {
+    background: $lime;
+    border: 1px solid $ink;
+    color: $status_bg;
+}
+
+QPushButton#overviewHeroCta {
+    background: $signal;
+    border: 1px solid $signal_dark;
+    color: $paper_raised;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    padding: 4px 10px;
+}
+
+QPushButton#overviewHeroCta:hover {
+    background: $signal_dark;
+    border-color: $ink;
+}
+
+QPushButton#overviewHeroCta:pressed {
+    background: $ink;
+    border-color: $ink;
+}
+
+QPushButton#overviewRefreshButton {
+    background: transparent;
+    border: 1px solid $rule_strong;
+    color: $ink_2;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    padding: 4px 10px;
+}
+
+QPushButton#overviewRefreshButton:hover {
+    background: $signal;
+    border-color: $signal_dark;
+    color: $paper_raised;
+}
+
+QPushButton#overviewRefreshButton:disabled {
+    background: $paper_sunk;
+    border-color: $rule;
+    color: $ink_4;
+}
+
+/* ---------- KPI row: pending / uploaded / S3 / cache ---------- */
+QWidget#overviewKpis {
+    background: transparent;
+}
+
+QFrame#overviewKpiTile {
+    background: $paper_raised;
+    border: 1px solid $ink;
+    border-left: 4px solid $rule_strong;
+}
+
+QFrame#overviewKpiTile[tone="signal"] {
+    border-left-color: $signal;
+}
+
+QFrame#overviewKpiTile[tone="lime"] {
+    border-left-color: $lime;
+}
+
+/* Greyed only when nothing was measured: S3 has no probe snapshot, or the
+ * object cache is empty.  A persisted probe uses lime (OK) / signal (degraded);
+ * the cache count stays plain -- there is no hit-rate metric to colour. */
+QFrame#overviewKpiTile[tone="unknown"] {
+    background: $paper_sunk;
+    border-left-color: $rule;
+}
+
+QLabel#overviewKpiLabel {
+    color: $ink_2;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#overviewKpiCode {
+    color: $ink_4;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#overviewKpiValue {
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_h2}px;
+    font-weight: bold;
+}
+
+QFrame#overviewKpiTile[tone="signal"] QLabel#overviewKpiValue {
+    color: $signal_dark;
+}
+
+QFrame#overviewKpiTile[tone="unknown"] QLabel#overviewKpiValue {
+    color: $ink_2;
+}
+
+QLabel#overviewKpiMeta {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+/* ---------- stat tiles (shared StatTile, page-scoped accents) ---------- */
+QWidget#overviewStats QFrame#statTile {
+    background: $paper_raised;
+    border: 1px solid $ink;
+}
+
+QWidget#overviewStats QFrame#statTile[tone="lime"] {
+    background: $lime;
+}
+
+QWidget#overviewStats QFrame#statTile[tone="signal"] {
+    background: $signal;
+}
+
+/* The lime/signal fills are bright in every theme, so their ink is the
+ * always-dark surface token: readable in light, dark and eye-care alike. */
+QWidget#overviewStats QFrame#statTile[tone="lime"] QLabel#statKicker,
+QWidget#overviewStats QFrame#statTile[tone="lime"] QLabel#statMeta,
+QWidget#overviewStats QFrame#statTile[tone="lime"] QLabel#statValue {
+    color: $status_bg;
+}
+
+QWidget#overviewStats QFrame#statTile[tone="signal"] QLabel#statKicker,
+QWidget#overviewStats QFrame#statTile[tone="signal"] QLabel#statValue,
+QWidget#overviewStats QFrame#statTile[tone="signal"] QLabel#statMeta {
+    color: $status_bg;
+}
+
+/* ---------- section head: title + hard rule + mono meta ---------- */
+QWidget#overviewSection {
+    background: transparent;
+}
+
+QLabel#overviewSectionTitle {
+    color: $ink;
+    font-family: "$font_ui";
+    font-size: ${fs_body}px;
+    font-weight: bold;
+}
+
+QLabel#overviewSectionMeta {
+    color: $ink_4;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QFrame#overviewSectionRule {
+    background: $rule;
+    border: none;
+}
+
+/* ---------- quick actions ---------- */
+QWidget#overviewQuickStrip {
+    background: transparent;
+}
+
+QPushButton#overviewQuickButton {
+    background: $paper_raised;
+    border: 1px solid $ink;
+    color: $ink;
+    padding: 0;
+    text-align: left;
+}
+
+QPushButton#overviewQuickButton:hover {
+    background: $paper_sunk;
+    border-color: $signal;
+}
+
+QPushButton#overviewQuickButton:focus {
+    border-color: $focus_ring;
+}
+
+QLabel#overviewQuickNo {
+    color: $ink_4;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#overviewQuickTitle {
+    color: $ink;
+    font-family: "$font_ui";
+    font-size: ${fs_small}px;
+    font-weight: bold;
+}
+
+QLabel#overviewQuickDesc {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#overviewQuickArrow {
+    color: $signal;
+    font-family: "$font_mono";
+    font-size: ${fs_body}px;
+}
+
+/* ---------- sources strip: one live provider, three placeholders ---------- */
+QFrame#overviewSources {
+    background: $paper_sunk;
+    border: 1px solid $rule_strong;
+}
+
+QFrame#overviewSourceTile {
+    background: transparent;
+    border: none;
+    border-right: 1px solid $rule;
+}
+
+QFrame#overviewSourceTile[last="true"] {
+    border-right: none;
+}
+
+QFrame#overviewSourceTile[state="live"] {
+    background: $paper_raised;
+}
+
+QFrame#overviewSourceTile[state="soon"] {
+    background: $paper_sunk;
+}
+
+QLabel#overviewSourceName {
+    color: $ink;
+    font-family: "$font_ui";
+    font-size: ${fs_small}px;
+    font-weight: bold;
+}
+
+QFrame#overviewSourceTile[state="soon"] QLabel#overviewSourceName {
+    color: $ink_3;
+}
+
+QLabel#overviewSourceNote {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QFrame#overviewSourceTile[state="soon"] QLabel#overviewSourceNote {
+    color: $ink_4;
+}
+
+QLabel#overviewSourceChip {
+    background: transparent;
+    border: 1px solid $rule_strong;
+    color: $ink_4;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    padding: 1px 6px;
+}
+
+QLabel#overviewSourceChip[state="live"] {
+    background: $lime;
+    border: 1px solid $ink;
+    color: $status_bg;
+}
+
+QLabel#overviewSourceChip[state="soon"] {
+    background: $paper_raised;
+    border: 1px dashed $rule_strong;
+    color: $ink_4;
+}
+
+QLabel#overviewSourcesNote {
+    color: $ink_4;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+/* ---------- split: recent ledger + queue snapshot ---------- */
+QWidget#overviewSplit {
+    background: transparent;
+}
+
+/* ---------- recent entries ledger ---------- */
+QFrame#overviewRecentPanel {
+    background: transparent;
+    border: none;
+    border-top: 2px solid $ink;
+}
+
+QFrame#overviewRecentHead {
+    background: $paper_sunk;
+    border: none;
+    border-bottom: 1px solid $ink;
+}
+
+QLabel#overviewRecentHeadLabel {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QFrame#overviewRecentRow {
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid $rule;
+}
+
+QFrame#overviewRecentRow:hover {
+    background: $paper_sunk;
+}
+
+QLabel#overviewRecentIndex {
+    color: $ink_4;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#overviewRecentKey {
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QLabel#overviewRecentDest {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+/* Base pills fill lime/signal; keep their ink readable on the bright fill. */
+QWidget#overviewRecentPanel QLabel#statusPill[state="uploaded"],
+QWidget#overviewRecentPanel QLabel#statusPill[state="failed"] {
+    color: $status_bg;
+}
+
+QLabel#overviewRecentEmptyTitle {
+    color: $ink_2;
+    font-family: "$font_ui";
+    font-size: ${fs_small}px;
+    font-weight: bold;
+}
+
+QLabel#overviewRecentEmptyBody {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+/* ---------- queue snapshot (ledger counts only, no fake progress) ---------- */
+QFrame#overviewQueuePanel {
+    background: transparent;
+    border: none;
+    border-top: 2px solid $ink;
+}
+
+QFrame#overviewQueueRow {
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid $rule;
+}
+
+QLabel#overviewQueueLabel {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#overviewQueueValue {
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_h2}px;
+    font-weight: bold;
+}
+
+QLabel#overviewQueueValue[tone="signal"] {
+    color: $signal_dark;
+}
+
+QLabel#overviewQueueNote {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QPushButton#overviewQueueOpen {
+    background: transparent;
+    border: 1px solid $rule_strong;
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    padding: 6px 10px;
+    text-align: left;
+}
+
+QPushButton#overviewQueueOpen:hover {
+    background: $signal;
+    border-color: $signal_dark;
+    color: $paper_raised;
+}
+
+QPushButton#overviewQueueOpen:focus {
+    border-color: $focus_ring;
+}
+
+/* ---------- footnote ---------- */
+QLabel#overviewFoot {
+    color: $ink_4;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}

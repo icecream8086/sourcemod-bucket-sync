@@ -1,0 +1,350 @@
+/* Upload page fragment - field-operations sheet.
+ *
+ * Concatenated after the base template by ui/theme/qss.py:load_stylesheet_text.
+ * Every selector is page-owned (`#upload...`); shared controls stay in the base.
+ * Rendered with string.Template: only the tokens from ui/theme/tokens.py.
+ * Hard 1px rules, mono metadata, orange signal + lime OK, no rounded corners.
+ */
+
+/* ---------- page body ---------- */
+QFrame#uploadBody {
+    background: transparent;
+    border: none;
+}
+
+/* ---------- status stamp (top-left of the sheet) ---------- */
+QLabel#uploadStatus {
+    background: $paper_raised;
+    border: 1px solid $ink;
+    color: $ink_2;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    padding: 4px 10px;
+}
+
+QLabel#uploadStatus[state="uploading"] {
+    background: $ink;
+    border-color: $ink;
+    color: $lime;
+}
+
+QLabel#uploadStatus[state="canceling"] {
+    background: $paper_sunk;
+    border-color: $signal;
+    color: $signal_dark;
+}
+
+QLabel#uploadStatus[state="finished"] {
+    background: $lime;
+    border-color: $ink;
+    color: $ink;
+}
+
+QLabel#uploadStatus[state="failed"] {
+    background: $signal;
+    border-color: $signal_dark;
+    color: $paper_raised;
+}
+
+QLabel#uploadStatus[state="blocked"] {
+    background: $paper_sunk;
+    border-color: $signal;
+    color: $signal_dark;
+}
+
+/* ---------- batch activity (indeterminate only while busy) ---------- */
+QProgressBar#uploadProgress {
+    background: $paper_deep;
+    border: none;
+    max-height: 4px;
+    min-height: 4px;
+}
+
+QProgressBar#uploadProgress::chunk {
+    background: $signal;
+}
+
+/* ---------- stat tiles (shared widget; only the row is page-owned) ---------- */
+QWidget#uploadStats {
+    background: transparent;
+}
+
+/* ---------- segmented transfer plan ---------- */
+QFrame#uploadPlanBlock {
+    background: transparent;
+    border: none;
+    border-top: 1px solid $rule;
+}
+
+QWidget#uploadPlanBar {
+    background: transparent;
+}
+
+QFrame#uploadPlanSegment {
+    background: $paper_deep;
+    border: 1px solid $rule_strong;
+}
+
+QFrame#uploadPlanSegment[kind="upload"] {
+    background: $signal;
+    border-color: $signal_dark;
+}
+
+QFrame#uploadPlanSegment[kind="cached"] {
+    background: $lime;
+    border-color: $ink;
+}
+
+QFrame#uploadPlanSegment[kind="excluded"] {
+    background: $paper_deep;
+    border: 1px dashed $rule_strong;
+}
+
+QLabel#uploadPlanMore {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    padding-left: 4px;
+}
+
+QLabel#uploadSummary {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+/* ---------- job strips ---------- */
+QWidget#uploadRows {
+    background: transparent;
+}
+
+QFrame#uploadJobRow {
+    background: $paper_raised;
+    border: 1px solid $rule_strong;
+}
+
+QFrame#uploadJobRow:hover {
+    border-color: $ink;
+}
+
+QFrame#uploadJobRow[state="uploading"],
+QFrame#uploadJobRow[state="verifying"],
+QFrame#uploadJobRow[state="canceling"] {
+    border-color: $ink;
+}
+
+QFrame#uploadJobRow[state="failed"] {
+    border-color: $signal;
+}
+
+QFrame#uploadJobRow[state="paused"] {
+    border-color: $ink_4;
+}
+
+QFrame#uploadJobRow[state="canceled"] {
+    border: 1px dashed $rule_strong;
+}
+
+QWidget#uploadJobContent {
+    background: transparent;
+}
+
+QLabel#uploadJobIndex {
+    color: $ink_4;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#uploadJobKey {
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_data}px;
+}
+
+QLabel#uploadJobMeta {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+QLabel#uploadJobBytes {
+    color: $ink_2;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+}
+
+QLabel#uploadJobState {
+    background: $paper_raised;
+    border: 1px solid $ink;
+    color: $ink_2;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+    padding: 1px 6px;
+}
+
+QLabel#uploadJobState[state="uploading"] {
+    background: $ink;
+    border-color: $ink;
+    color: $lime;
+}
+
+QLabel#uploadJobState[state="verifying"] {
+    background: $paper_sunk;
+    border-color: $ink_3;
+    color: $ink_2;
+}
+
+QLabel#uploadJobState[state="completed"] {
+    background: $lime;
+    border-color: $ink;
+    color: $ink;
+}
+
+QLabel#uploadJobState[state="failed"] {
+    background: $signal;
+    border-color: $signal_dark;
+    color: $paper_raised;
+}
+
+QLabel#uploadJobState[state="canceled"] {
+    background: $paper_sunk;
+    border: 1px dashed $rule_strong;
+    color: $ink_3;
+}
+
+QLabel#uploadJobState[state="paused"] {
+    background: $paper_deep;
+    border-color: $ink_4;
+    color: $ink_2;
+}
+
+QLabel#uploadJobState[state="canceling"] {
+    background: $paper_sunk;
+    border-color: $signal;
+    color: $signal_dark;
+}
+
+/* Thin per-row track: indeterminate only while the job is running. */
+QProgressBar#uploadJobTrack {
+    background: $paper_deep;
+    border: none;
+    max-height: 3px;
+    min-height: 3px;
+}
+
+QProgressBar#uploadJobTrack::chunk {
+    background: $signal;
+}
+
+/* Solid only for real terminal states; while a job runs the Qt busy indicator
+ * is the only motion, so no partial fill can be mistaken for a percentage. */
+QProgressBar#uploadJobTrack[state="completed"]::chunk {
+    background: $lime;
+}
+
+QProgressBar#uploadJobTrack[state="failed"]::chunk {
+    background: $signal;
+}
+
+QProgressBar#uploadJobTrack[state="paused"]::chunk {
+    background: $ink_4;
+}
+
+/* ---------- empty state ---------- */
+QFrame#uploadEmpty {
+    background: $paper_sunk;
+    border: 1px dashed $rule_strong;
+}
+
+QLabel#uploadEmptyTitle {
+    color: $ink_2;
+    font-family: "$font_mono";
+    font-size: ${fs_small}px;
+    font-weight: bold;
+}
+
+QLabel#uploadEmptyBody {
+    color: $ink_3;
+    font-family: "$font_mono";
+    font-size: ${fs_stamp}px;
+}
+
+/* ---------- result strip ---------- */
+QLabel#uploadResult {
+    background: $paper_sunk;
+    border: none;
+    border-left: 4px solid $lime;
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    padding: 8px 12px;
+}
+
+QLabel#uploadResult[state="failed"] {
+    border-left: 4px solid $signal;
+    color: $signal_dark;
+}
+
+/* ---------- intent buttons ---------- */
+QPushButton#uploadRefreshButton {
+    background: $paper_raised;
+    border: 1px solid $ink;
+    color: $ink;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    padding: 6px 12px;
+}
+
+QPushButton#uploadRefreshButton:hover {
+    background: $paper_sunk;
+    border-color: $signal;
+    color: $signal_dark;
+}
+
+QPushButton#uploadRefreshButton:disabled {
+    background: $paper_sunk;
+    border-color: $rule_strong;
+    color: $ink_4;
+}
+
+QPushButton#uploadStartButton {
+    background: $signal;
+    border: 1px solid $signal_dark;
+    color: $paper_raised;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    font-weight: bold;
+    padding: 7px 16px;
+}
+
+QPushButton#uploadStartButton:hover {
+    background: $signal_dark;
+    border-color: $ink;
+}
+
+QPushButton#uploadStartButton:disabled {
+    background: $paper_sunk;
+    border-color: $rule_strong;
+    color: $ink_4;
+}
+
+QPushButton#uploadCancelButton {
+    background: transparent;
+    border: 1px dashed $rule_strong;
+    color: $ink_2;
+    font-family: "$font_mono";
+    font-size: ${fs_micro}px;
+    padding: 6px 12px;
+}
+
+QPushButton#uploadCancelButton:hover {
+    background: $paper_raised;
+    border: 1px solid $signal;
+    color: $signal_dark;
+}
+
+QPushButton#uploadCancelButton:disabled {
+    background: transparent;
+    border-color: $rule;
+    color: $ink_4;
+}

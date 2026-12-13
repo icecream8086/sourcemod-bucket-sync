@@ -1,0 +1,21 @@
+# pgdesign project config for the publisher workspace schema.
+# Run through the mathlab role: see publisher/schema/pgdesign/run-pgdesign.sh
+
+[project]
+schemas = ["schema.toml"]
+
+[output.sqlite_ddl]
+format = "sql"
+path = "out/schema.pg.sql"
+
+[output.d2]
+format = "d2"
+path = "out/schema.d2"
+
+[output.svg]
+format = "svg"
+path = "out/schema.svg"
+
+[output.doc]
+format = "doc"
+path = "out/schema.md"

@@ -1,0 +1,22 @@
+digraph rel {
+  graph [rankdir=LR, fontname="Helvetica", fontsize=10, pad=0.3, nodesep=0.5, ranksep=1.4, splines=true];
+  node [shape=box, style="rounded,filled", fillcolor="#f7f9fb", color="#7a8b9a", fontname="Helvetica", fontsize=9, margin="0.12,0.08"];
+  edge [fontname="Helvetica", fontsize=8, arrowsize=0.7];
+  label="Referential graph: 6 foreign keys (all ON DELETE CASCADE) + 1 logical join (no FK)";
+  labelloc="t";
+  profiles [label=<<b>profiles</b><br/><font color='#1f4e79'>PK</font> id<br/><font color='#1f4e79'>UQ</font> endpoint, bucket, region, path_style>];
+  profile_capabilities [label=<<b>profile_capabilities</b><br/><font color='#1f4e79'>PK</font> profile_id<br/><font color='#7a4b00'>FK</font> profile_id → profiles>];
+  profile_capability_degraded [label=<<b>profile_capability_degraded</b><br/><font color='#1f4e79'>PK</font> profile_id, code<br/><font color='#7a4b00'>FK</font> profile_id → profiles>];
+  entries [label=<<b>entries</b><br/><font color='#1f4e79'>PK</font> id<br/><font color='#7a4b00'>FK</font> profile_id → profiles>];
+  objects [label=<<b>objects</b><br/><font color='#1f4e79'>PK</font> profile_id, key<br/><font color='#7a4b00'>FK</font> profile_id → profiles>];
+  upload_sessions [label=<<b>upload_sessions</b><br/><font color='#1f4e79'>PK</font> id<br/><font color='#7a4b00'>FK</font> profile_id → profiles>];
+  upload_parts [label=<<b>upload_parts</b><br/><font color='#1f4e79'>PK</font> session_id, part_number<br/><font color='#7a4b00'>FK</font> session_id → upload_sessions>];
+  schema_migrations [label=<<b>schema_migrations</b><br/><font color='#1f4e79'>PK</font> version>];
+  profile_capabilities -> profiles [color="#1f4e79", penwidth=1.3, label="profile_id · CASCADE"];
+  profile_capability_degraded -> profiles [color="#1f4e79", penwidth=1.3, label="profile_id · CASCADE"];
+  entries -> profiles [color="#1f4e79", penwidth=1.3, label="profile_id · CASCADE"];
+  objects -> profiles [color="#1f4e79", penwidth=1.3, label="profile_id · CASCADE"];
+  upload_sessions -> profiles [color="#1f4e79", penwidth=1.3, label="profile_id · CASCADE"];
+  upload_parts -> upload_sessions [color="#1f4e79", penwidth=1.3, label="session_id · CASCADE"];
+  entries -> objects [style=dashed, color="#b9770e", label="(profile_id,key) · logical, no FK"];
+}

@@ -1,0 +1,75 @@
+digraph fd {
+  graph [rankdir=LR, fontname="Helvetica", fontsize=10, pad=0.3, nodesep=0.35, ranksep=1.0, splines=true];
+  node [fontname="Helvetica", fontsize=9];
+  edge [color="#1f4e79", arrowsize=0.7];
+  label="FD graph: candidate key -> attributes (no non-key determinant, no transitive chain)";
+  labelloc="t";
+  subgraph cluster_profiles {
+    label="profiles";
+    style="rounded"; color="#b8c4ce"; fontsize=11;
+    "profiles.attrs" [shape=box, style="rounded,filled", fillcolor="#f7f9fb", label="created_at
+name
+revision
+updated_at"];
+    "profiles.k0" [shape=diamond, style=filled, fillcolor="#eef4fb", color="#1f4e79", fontcolor="#1f4e79", label="{id}", penwidth=1.4];
+    "profiles.k1" [shape=diamond, style=filled, fillcolor="#eef4fb", color="#1f4e79", fontcolor="#1f4e79", label="{bucket, endpoint, path_style, region}", penwidth=1.4];
+    "profiles.k0" -> "profiles.attrs" [penwidth=1.1];
+    "profiles.k1" -> "profiles.k0" [color="#1f4e79", penwidth=1.1];
+  }
+  subgraph cluster_profile_capabilities {
+    label="profile_capabilities";
+    style="rounded"; color="#b8c4ce"; fontsize=11;
+    "profile_capabilities.attrs" [shape=box, style="rounded,filled", fillcolor="#f7f9fb", label="7 attributes"];
+    "profile_capabilities.k0" [shape=diamond, style=filled, fillcolor="#eef4fb", color="#1f4e79", fontcolor="#1f4e79", label="{profile_id}", penwidth=1.4];
+    "profile_capabilities.k0" -> "profile_capabilities.attrs" [penwidth=1.1];
+  }
+  subgraph cluster_profile_capability_degraded {
+    label="profile_capability_degraded";
+    style="rounded"; color="#b8c4ce"; fontsize=11;
+    "profile_capability_degraded.attrs" [shape=box, style="rounded,filled", fillcolor="#f7f9fb", label="(no non-key attributes)"];
+  }
+  subgraph cluster_entries {
+    label="entries";
+    style="rounded"; color="#b8c4ce"; fontsize=11;
+    "entries.attrs" [shape=box, style="rounded,filled", fillcolor="#f7f9fb", label="13 attributes"];
+    "entries.k0" [shape=diamond, style=filled, fillcolor="#eef4fb", color="#1f4e79", fontcolor="#1f4e79", label="{id}", penwidth=1.4];
+    "entries.k0" -> "entries.attrs" [penwidth=1.1];
+  }
+  subgraph cluster_objects {
+    label="objects";
+    style="rounded"; color="#b8c4ce"; fontsize=11;
+    "objects.attrs" [shape=box, style="rounded,filled", fillcolor="#f7f9fb", label="9 attributes"];
+    "objects.k0" [shape=diamond, style=filled, fillcolor="#eef4fb", color="#1f4e79", fontcolor="#1f4e79", label="{key, profile_id}", penwidth=1.4];
+    "objects.k0" -> "objects.attrs" [penwidth=1.1];
+  }
+  subgraph cluster_upload_sessions {
+    label="upload_sessions";
+    style="rounded"; color="#b8c4ce"; fontsize=11;
+    "upload_sessions.attrs" [shape=box, style="rounded,filled", fillcolor="#f7f9fb", label="10 attributes"];
+    "upload_sessions.k0" [shape=diamond, style=filled, fillcolor="#eef4fb", color="#1f4e79", fontcolor="#1f4e79", label="{id}", penwidth=1.4];
+    "upload_sessions.k1" [shape=diamond, style=filled, fillcolor="#eef4fb", color="#1f4e79", fontcolor="#1f4e79", label="{upload_id}", penwidth=1.4];
+    "upload_sessions.k0" -> "upload_sessions.attrs" [penwidth=1.1];
+    "upload_sessions.k1" -> "upload_sessions.k0" [color="#1f4e79", penwidth=1.1];
+  }
+  subgraph cluster_upload_parts {
+    label="upload_parts";
+    style="rounded"; color="#b8c4ce"; fontsize=11;
+    "upload_parts.attrs" [shape=box, style="rounded,filled", fillcolor="#f7f9fb", label="checksum_sha256
+etag
+revision
+size
+state
+updated_at"];
+    "upload_parts.k0" [shape=diamond, style=filled, fillcolor="#eef4fb", color="#1f4e79", fontcolor="#1f4e79", label="{part_number, session_id}", penwidth=1.4];
+    "upload_parts.k0" -> "upload_parts.attrs" [penwidth=1.1];
+  }
+  subgraph cluster_schema_migrations {
+    label="schema_migrations";
+    style="rounded"; color="#b8c4ce"; fontsize=11;
+    "schema_migrations.attrs" [shape=box, style="rounded,filled", fillcolor="#f7f9fb", label="app_version
+applied_at
+checksum"];
+    "schema_migrations.k0" [shape=diamond, style=filled, fillcolor="#eef4fb", color="#1f4e79", fontcolor="#1f4e79", label="{version}", penwidth=1.4];
+    "schema_migrations.k0" -> "schema_migrations.attrs" [penwidth=1.1];
+  }
+}

@@ -1,0 +1,2 @@
+# Runtime dependency of gui-recon. pytest is only needed to run the test suite.
+z3-solver>=4.12

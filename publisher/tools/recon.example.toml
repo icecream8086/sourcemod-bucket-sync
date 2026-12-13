@@ -1,0 +1,20 @@
+# Copy to recon.toml in your project root and run:
+#   gui-recon check --config recon.toml
+# CLI flags override the file (--module / --fail-on / --z3-timeout-ms / --ignore-code).
+
+[recon]
+# Modules whose decorated objects are collected. Any importable module works:
+# GUI views, service modules, plain backend packages.
+modules = ["myapp.ui", "myapp.services"]
+fail_on = "error"          # error | warning | info | none
+z3_timeout_ms = 5000
+
+[recon.naming]
+# Regex checked against every @action name.
+# {component} / {screen} are replaced with the escaped component name.
+# Use TOML literal strings ('...') to keep backslashes intact.
+action = '^{component}\.[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$'
+
+[recon.ignore]
+# Issue codes that never fail the build and are hidden from the report.
+codes = ["NAME_SIMILAR"]

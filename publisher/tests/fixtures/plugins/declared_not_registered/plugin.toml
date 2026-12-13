@@ -1,0 +1,12 @@
+[plugin]
+id = "com.example.declared"
+name = "Declared Not Registered Plugin"
+version = "1.0.0"
+api_version = 1
+min_app_version = "0.1.0"
+entry = "plugin:plugin"
+capabilities = ["validator"]
+permissions = []
+locales = ["zh-CN", "en-US"]
+priority = 0
+description = "Fixture plugin for the plugin-host contract tests."

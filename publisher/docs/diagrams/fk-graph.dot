@@ -1,0 +1,115 @@
+digraph fk {
+  graph [rankdir=LR, fontname="Helvetica", fontsize=10, pad=0.35, nodesep=0.18, ranksep=1.2, splines=true];
+  node [fontname="Helvetica", fontsize=8.5, shape=ellipse, style=filled, fillcolor="white"];
+  edge [fontname="Helvetica", fontsize=7.5, arrowsize=0.65];
+  label="Referential graph: foreign keys (solid, ON DELETE action) + logical joins (dashed, no FK)";
+  labelloc="t";
+  subgraph cluster_profiles {
+    label="profiles";
+    style="rounded"; color="#b8c4ce"; fontsize=10.5;
+    "profiles.id" [label="id", fillcolor="#dbe8f5", penwidth=1.3];
+    "profiles.name" [label="name"];
+    "profiles.endpoint" [label="endpoint"];
+    "profiles.region" [label="region"];
+    "profiles.bucket" [label="bucket"];
+    "profiles.path_style" [label="path_style"];
+    "profiles.revision" [label="revision"];
+    "profiles.created_at" [label="created_at"];
+    "profiles.updated_at" [label="updated_at"];
+  }
+  subgraph cluster_profile_capabilities {
+    label="profile_capabilities";
+    style="rounded"; color="#b8c4ce"; fontsize=10.5;
+    "profile_capabilities.profile_id" [label="profile_id", fillcolor="#dbe8f5", penwidth=1.3];
+    "profile_capabilities.probe_version" [label="probe_version"];
+    "profile_capabilities.probed_at" [label="probed_at"];
+    "profile_capabilities.s3_standard" [label="s3_standard"];
+    "profile_capabilities.sha256_single_put" [label="sha256_single_put"];
+    "profile_capabilities.sha256_multipart_part" [label="sha256_multipart_part"];
+    "profile_capabilities.multipart" [label="multipart"];
+    "profile_capabilities.revision" [label="revision"];
+  }
+  subgraph cluster_profile_capability_degraded {
+    label="profile_capability_degraded";
+    style="rounded"; color="#b8c4ce"; fontsize=10.5;
+    "profile_capability_degraded.profile_id" [label="profile_id", fillcolor="#dbe8f5", penwidth=1.3];
+    "profile_capability_degraded.code" [label="code", fillcolor="#dbe8f5", penwidth=1.3];
+  }
+  subgraph cluster_entries {
+    label="entries";
+    style="rounded"; color="#b8c4ce"; fontsize=10.5;
+    "entries.id" [label="id", fillcolor="#dbe8f5", penwidth=1.3];
+    "entries.profile_id" [label="profile_id"];
+    "entries.key" [label="key"];
+    "entries.dest" [label="dest"];
+    "entries.sync" [label="sync"];
+    "entries.sha256" [label="sha256"];
+    "entries.local_path" [label="local_path"];
+    "entries.size" [label="size"];
+    "entries.origin" [label="origin"];
+    "entries.status" [label="status"];
+    "entries.revision" [label="revision"];
+    "entries.needs_reexport" [label="needs_reexport"];
+    "entries.created_at" [label="created_at"];
+    "entries.updated_at" [label="updated_at"];
+  }
+  subgraph cluster_objects {
+    label="objects";
+    style="rounded"; color="#b8c4ce"; fontsize=10.5;
+    "objects.profile_id" [label="profile_id", fillcolor="#dbe8f5", penwidth=1.3];
+    "objects.key" [label="key", fillcolor="#dbe8f5", penwidth=1.3];
+    "objects.size" [label="size"];
+    "objects.etag" [label="etag"];
+    "objects.checksum_sha256" [label="checksum_sha256"];
+    "objects.checksum_level" [label="checksum_level"];
+    "objects.last_modified" [label="last_modified"];
+    "objects.last_seen_at" [label="last_seen_at"];
+    "objects.state" [label="state"];
+    "objects.drift" [label="drift"];
+    "objects.revision" [label="revision"];
+  }
+  subgraph cluster_upload_sessions {
+    label="upload_sessions";
+    style="rounded"; color="#b8c4ce"; fontsize=10.5;
+    "upload_sessions.id" [label="id", fillcolor="#dbe8f5", penwidth=1.3];
+    "upload_sessions.profile_id" [label="profile_id"];
+    "upload_sessions.key" [label="key"];
+    "upload_sessions.size" [label="size"];
+    "upload_sessions.sha256" [label="sha256"];
+    "upload_sessions.upload_id" [label="upload_id"];
+    "upload_sessions.part_size" [label="part_size"];
+    "upload_sessions.state" [label="state"];
+    "upload_sessions.attempts" [label="attempts"];
+    "upload_sessions.revision" [label="revision"];
+    "upload_sessions.created_at" [label="created_at"];
+    "upload_sessions.updated_at" [label="updated_at"];
+  }
+  subgraph cluster_upload_parts {
+    label="upload_parts";
+    style="rounded"; color="#b8c4ce"; fontsize=10.5;
+    "upload_parts.session_id" [label="session_id", fillcolor="#dbe8f5", penwidth=1.3];
+    "upload_parts.part_number" [label="part_number", fillcolor="#dbe8f5", penwidth=1.3];
+    "upload_parts.etag" [label="etag"];
+    "upload_parts.checksum_sha256" [label="checksum_sha256"];
+    "upload_parts.size" [label="size"];
+    "upload_parts.state" [label="state"];
+    "upload_parts.revision" [label="revision"];
+    "upload_parts.updated_at" [label="updated_at"];
+  }
+  subgraph cluster_schema_migrations {
+    label="schema_migrations";
+    style="rounded"; color="#b8c4ce"; fontsize=10.5;
+    "schema_migrations.version" [label="version", fillcolor="#dbe8f5", penwidth=1.3];
+    "schema_migrations.applied_at" [label="applied_at"];
+    "schema_migrations.app_version" [label="app_version"];
+    "schema_migrations.checksum" [label="checksum"];
+  }
+  "profile_capabilities.profile_id" -> "profiles.id" [color="#1f4e79", penwidth=1.3, arrowhead=vee, label="CASCADE"];
+  "profile_capability_degraded.profile_id" -> "profiles.id" [color="#1f4e79", penwidth=1.3, arrowhead=vee, label="CASCADE"];
+  "entries.profile_id" -> "profiles.id" [color="#1f4e79", penwidth=1.3, arrowhead=vee, label="CASCADE"];
+  "objects.profile_id" -> "profiles.id" [color="#1f4e79", penwidth=1.3, arrowhead=vee, label="CASCADE"];
+  "upload_sessions.profile_id" -> "profiles.id" [color="#1f4e79", penwidth=1.3, arrowhead=vee, label="CASCADE"];
+  "upload_parts.session_id" -> "upload_sessions.id" [color="#1f4e79", penwidth=1.3, arrowhead=vee, label="CASCADE"];
+  "entries.key" -> "objects.key" [style=dashed, color="#b9770e", label="logical (no FK)"];
+  "entries.profile_id" -> "objects.profile_id" [style=dashed, color="#b9770e", label="logical (no FK)"];
+}
