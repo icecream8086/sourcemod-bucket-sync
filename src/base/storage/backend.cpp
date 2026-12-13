@@ -41,6 +41,9 @@ struct Api
     opendal_result_stat (*operator_stat)(const opendal_operator *,
                                          const char *) = nullptr;
     std::uint64_t (*metadata_length)(const opendal_metadata *) = nullptr;
+    char *(*metadata_etag)(const opendal_metadata *) = nullptr;
+    std::int64_t (*metadata_last_modified_ms)(const opendal_metadata *) = nullptr;
+    void (*string_free)(char *) = nullptr;
     void (*metadata_free)(opendal_metadata *) = nullptr;
 
     opendal_read_options *(*read_options_new)() = nullptr;
@@ -49,6 +52,23 @@ struct Api
     void (*read_options_free)(opendal_read_options *) = nullptr;
     opendal_result_read (*operator_read_with)(const opendal_operator *, const char *,
                                               const opendal_read_options *) = nullptr;
+
+    // Sequential reader API (OpenDAL >= 0.47 C binding). Optional: older
+    // libopendal_c.so falls back to the ranged downloader.
+    opendal_reader_options *(*reader_options_new)() = nullptr;
+    void (*reader_options_set_concurrent)(opendal_reader_options *,
+                                          std::uintptr_t) = nullptr;
+    void (*reader_options_set_chunk)(opendal_reader_options *,
+                                     std::uintptr_t) = nullptr;
+    void (*reader_options_set_prefetch)(opendal_reader_options *,
+                                        std::uintptr_t) = nullptr;
+    void (*reader_options_free)(opendal_reader_options *) = nullptr;
+    opendal_result_operator_reader (*operator_reader_with)(
+        const opendal_operator *, const char *,
+        const opendal_reader_options *) = nullptr;
+    opendal_result_reader_read (*reader_read)(opendal_reader *, std::uint8_t *,
+                                              std::uintptr_t) = nullptr;
+    void (*reader_free)(opendal_reader *) = nullptr;
 
     void (*bytes_free)(opendal_bytes *) = nullptr;
     void (*error_free)(opendal_error *) = nullptr;
@@ -103,6 +123,54 @@ struct Api
             dlsym(handle, "opendal_operator_layers_free"));
         operator_new_with_layers = reinterpret_cast<decltype(operator_new_with_layers)>(
             dlsym(handle, "opendal_operator_new_with_layers"));
+        // Identity metadata is optional; older bindings simply yield no resume
+        // identity and the downloader restarts after-mode archives safely.
+        metadata_etag = reinterpret_cast<decltype(metadata_etag)>(
+            dlsym(handle, "opendal_metadata_etag"));
+        metadata_last_modified_ms =
+            reinterpret_cast<decltype(metadata_last_modified_ms)>(
+                dlsym(handle, "opendal_metadata_last_modified_ms"));
+        string_free = reinterpret_cast<decltype(string_free)>(
+            dlsym(handle, "opendal_string_free"));
+        if (metadata_etag == nullptr || string_free == nullptr)
+            metadata_etag = nullptr;
+
+        reader_options_new = reinterpret_cast<decltype(reader_options_new)>(
+            dlsym(handle, "opendal_reader_options_new"));
+        reader_options_set_concurrent =
+            reinterpret_cast<decltype(reader_options_set_concurrent)>(
+                dlsym(handle, "opendal_reader_options_set_concurrent"));
+        reader_options_set_chunk =
+            reinterpret_cast<decltype(reader_options_set_chunk)>(
+                dlsym(handle, "opendal_reader_options_set_chunk"));
+        reader_options_set_prefetch =
+            reinterpret_cast<decltype(reader_options_set_prefetch)>(
+                dlsym(handle, "opendal_reader_options_set_prefetch"));
+        reader_options_free = reinterpret_cast<decltype(reader_options_free)>(
+            dlsym(handle, "opendal_reader_options_free"));
+        operator_reader_with = reinterpret_cast<decltype(operator_reader_with)>(
+            dlsym(handle, "opendal_operator_reader_with"));
+        reader_read = reinterpret_cast<decltype(reader_read)>(
+            dlsym(handle, "opendal_reader_read"));
+        reader_free = reinterpret_cast<decltype(reader_free)>(
+            dlsym(handle, "opendal_reader_free"));
+        if (reader_options_new == nullptr ||
+            reader_options_set_concurrent == nullptr ||
+            reader_options_set_chunk == nullptr ||
+            reader_options_set_prefetch == nullptr ||
+            reader_options_free == nullptr ||
+            operator_reader_with == nullptr || reader_read == nullptr ||
+            reader_free == nullptr)
+        {
+            reader_options_new = nullptr;
+            reader_options_set_concurrent = nullptr;
+            reader_options_set_chunk = nullptr;
+            reader_options_set_prefetch = nullptr;
+            reader_options_free = nullptr;
+            operator_reader_with = nullptr;
+            reader_read = nullptr;
+            reader_free = nullptr;
+        }
         return true;
     }
 
@@ -129,6 +197,39 @@ void SetOption(Api &api, opendal_operator_options *options, const char *key,
     if (!value.empty())
         api.options_set(options, key, value.c_str());
 }
+
+class OpenDalByteStream final : public ByteStream
+{
+public:
+    OpenDalByteStream(std::shared_ptr<Api> api, opendal_reader *reader)
+        : api_(std::move(api)), reader_(reader)
+    {
+    }
+
+    ~OpenDalByteStream() override
+    {
+        if (reader_ != nullptr)
+            api_->reader_free(reader_);
+    }
+
+    [[nodiscard]] Result<std::size_t>
+    Read(std::span<std::byte> out) override
+    {
+        if (reader_ == nullptr)
+            return Fail("OpenDAL reader is null");
+        if (out.empty())
+            return 0;
+        opendal_result_reader_read result = api_->reader_read(
+            reader_, reinterpret_cast<std::uint8_t *>(out.data()), out.size());
+        if (result.error != nullptr)
+            return Fail(TakeError(*api_, result.error));
+        return static_cast<std::size_t>(result.size);
+    }
+
+private:
+    std::shared_ptr<Api> api_;
+    opendal_reader *reader_ = nullptr;
+};
 
 class OpenDalBackend final : public StorageBackend
 {
@@ -158,6 +259,17 @@ public:
             return false;
         }
         info.size = api_->metadata_length(result.meta);
+        if (api_->metadata_etag != nullptr)
+        {
+            char *etag = api_->metadata_etag(result.meta);
+            if (etag != nullptr)
+            {
+                info.etag = etag;
+                api_->string_free(etag);
+            }
+        }
+        if (api_->metadata_last_modified_ms != nullptr)
+            info.last_modified_ms = api_->metadata_last_modified_ms(result.meta);
         api_->metadata_free(result.meta);
         return true;
     }
@@ -197,6 +309,47 @@ public:
         return true;
     }
 
+    std::unique_ptr<ByteStream> OpenReader(std::string_view key,
+                                           const ReaderTuning &tuning,
+                                           std::string &error) override
+    {
+        if (api_->reader_options_new == nullptr ||
+            api_->operator_reader_with == nullptr || api_->reader_read == nullptr ||
+            api_->reader_free == nullptr)
+        {
+            error = "loaded libopendal_c.so has no streaming reader API";
+            return nullptr;
+        }
+
+        opendal_reader_options *options = api_->reader_options_new();
+        if (options == nullptr)
+        {
+            error = "cannot allocate OpenDAL reader options";
+            return nullptr;
+        }
+        api_->reader_options_set_concurrent(
+            options, static_cast<std::uintptr_t>(tuning.concurrent));
+        api_->reader_options_set_chunk(
+            options, static_cast<std::uintptr_t>(tuning.chunk));
+        api_->reader_options_set_prefetch(
+            options, static_cast<std::uintptr_t>(tuning.prefetch));
+
+        opendal_result_operator_reader result = api_->operator_reader_with(
+            operator_, std::string(key).c_str(), options);
+        api_->reader_options_free(options);
+        if (result.error != nullptr)
+        {
+            error = "reader open failed: " + TakeError(*api_, result.error);
+            return nullptr;
+        }
+        if (result.reader == nullptr)
+        {
+            error = "reader open returned null";
+            return nullptr;
+        }
+        return std::make_unique<OpenDalByteStream>(api_, result.reader);
+    }
+
 private:
     std::shared_ptr<Api> api_;
     opendal_operator *operator_ = nullptr;
@@ -233,9 +386,14 @@ std::unique_ptr<StorageBackend> CreateBackend(const StorageConfig &config,
             library_path = self_path.substr(0, slash + 1) + "libopendal_c.so";
     }
 
-    if (!api->Load(library_path.c_str(), error) && library_path != "libopendal_c.so")
+    std::string first_error;
+    if (!api->Load(library_path.c_str(), first_error))
     {
-        error.clear();
+        if (library_path == "libopendal_c.so")
+        {
+            error = std::move(first_error);
+            return nullptr;
+        }
         if (!api->Load("libopendal_c.so", error))
             return nullptr;
     }

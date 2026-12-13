@@ -78,21 +78,30 @@ void Sha256::ForceScalar(bool force)
     g_force_scalar.store(force, std::memory_order_relaxed);
 }
 
-void Sha256::Transform(const std::uint8_t *block)
+void Sha256::Transform(std::span<const std::byte> block)
 {
     if (ShaNiAvailable())
     {
-        sha256_process_x86(state_.data(), block, 64);
+        sha256_process_x86(state_.data(),
+                           reinterpret_cast<const std::uint8_t *>(block.data()),
+                           static_cast<std::uint32_t>(block.size()));
         return;
     }
 
     std::array<std::uint32_t, 64> w{};
     for (std::size_t i = 0; i < 16; ++i)
     {
-        w[i] = (static_cast<std::uint32_t>(block[i * 4]) << 24) |
-               (static_cast<std::uint32_t>(block[i * 4 + 1]) << 16) |
-               (static_cast<std::uint32_t>(block[i * 4 + 2]) << 8) |
-               static_cast<std::uint32_t>(block[i * 4 + 3]);
+        w[i] = (static_cast<std::uint32_t>(
+                    std::to_integer<unsigned>(block[i * 4]))
+                << 24) |
+               (static_cast<std::uint32_t>(
+                    std::to_integer<unsigned>(block[i * 4 + 1]))
+                << 16) |
+               (static_cast<std::uint32_t>(
+                    std::to_integer<unsigned>(block[i * 4 + 2]))
+                << 8) |
+               static_cast<std::uint32_t>(
+                   std::to_integer<unsigned>(block[i * 4 + 3]));
     }
     for (std::size_t i = 16; i < 64; ++i)
     {
@@ -143,7 +152,6 @@ void Sha256::Transform(const std::uint8_t *block)
 
 void Sha256::Update(std::span<const std::byte> data)
 {
-    const auto *bytes = reinterpret_cast<const std::uint8_t *>(data.data());
     total_bytes_ += data.size();
 
     std::size_t offset = 0;
@@ -151,12 +159,16 @@ void Sha256::Update(std::span<const std::byte> data)
     {
         const std::size_t take =
             std::min(buffer_.size() - buffer_size_, data.size() - offset);
-        std::memcpy(buffer_.data() + buffer_size_, bytes + offset, take);
+        const auto destination =
+            std::as_writable_bytes(std::span(buffer_)).subspan(buffer_size_,
+                                                                take);
+        std::copy(data.subspan(offset, take).begin(),
+                  data.subspan(offset, take).end(), destination.begin());
         buffer_size_ += take;
         offset += take;
         if (buffer_size_ == buffer_.size())
         {
-            Transform(buffer_.data());
+            Transform(std::as_bytes(std::span(buffer_)));
             buffer_size_ = 0;
         }
     }
@@ -165,25 +177,27 @@ void Sha256::Update(std::span<const std::byte> data)
 std::array<std::byte, 32> Sha256::Final()
 {
     const std::uint64_t bit_length = total_bytes_ * 8;
-    const std::uint8_t pad = 0x80;
-    Update(std::span<const std::byte>(reinterpret_cast<const std::byte *>(&pad), 1));
+    const std::array<std::byte, 1> pad{std::byte{0x80}};
+    Update(pad);
 
-    const std::uint8_t zero = 0;
+    const std::array<std::byte, 1> zero{std::byte{0}};
     while (buffer_size_ != 56)
-        Update(std::span<const std::byte>(reinterpret_cast<const std::byte *>(&zero), 1));
+        Update(zero);
 
-    std::uint8_t length_bytes[8];
-    for (std::size_t i = 0; i < 8; ++i)
-        length_bytes[i] = static_cast<std::uint8_t>(bit_length >> (56 - i * 8));
-    Update(std::span<const std::byte>(reinterpret_cast<const std::byte *>(length_bytes), 8));
+    std::array<std::byte, 8> length_bytes{};
+    const auto length_span = std::span(length_bytes);
+    for (std::size_t i = 0; i < length_span.size(); ++i)
+        length_span[i] = static_cast<std::byte>(bit_length >> (56 - i * 8));
+    Update(length_bytes);
 
     std::array<std::byte, 32> digest{};
+    const auto digest_span = std::span(digest);
     for (std::size_t i = 0; i < 8; ++i)
     {
-        digest[i * 4] = static_cast<std::byte>(state_[i] >> 24);
-        digest[i * 4 + 1] = static_cast<std::byte>(state_[i] >> 16);
-        digest[i * 4 + 2] = static_cast<std::byte>(state_[i] >> 8);
-        digest[i * 4 + 3] = static_cast<std::byte>(state_[i]);
+        digest_span[i * 4] = static_cast<std::byte>(state_[i] >> 24);
+        digest_span[i * 4 + 1] = static_cast<std::byte>(state_[i] >> 16);
+        digest_span[i * 4 + 2] = static_cast<std::byte>(state_[i] >> 8);
+        digest_span[i * 4 + 3] = static_cast<std::byte>(state_[i]);
     }
     return digest;
 }
@@ -197,12 +211,12 @@ std::array<std::byte, 32> Sha256::Hash(std::span<const std::byte> data)
 
 std::string Sha256::Hex(std::span<const std::byte> digest)
 {
-    static constexpr char kHex[] = "0123456789abcdef";
+    static constexpr std::string_view kHex = "0123456789abcdef";
     std::string out;
     out.reserve(digest.size() * 2);
     for (const std::byte value : digest)
     {
-        const auto byte = static_cast<unsigned>(value);
+        const auto byte = std::to_integer<unsigned>(value);
         out.push_back(kHex[byte >> 4]);
         out.push_back(kHex[byte & 0x0f]);
     }
@@ -225,8 +239,7 @@ std::string Sha256::FileHex(const std::string &path, std::string &error)
         in.read(buffer.data(), buffer.size());
         const std::streamsize got = in.gcount();
         if (got > 0)
-            hasher.Update(std::span<const std::byte>(
-                reinterpret_cast<const std::byte *>(buffer.data()),
+            hasher.Update(std::as_bytes(std::span(buffer)).first(
                 static_cast<std::size_t>(got)));
     }
     if (in.bad())
