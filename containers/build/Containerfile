@@ -253,7 +253,7 @@ RUN --mount=type=cache,target=/download-cache,sharing=shared \
     rm -rf /opt/http-deps/src; \
     for lib in libcurl libssl libcrypto; do \
         test -f "/opt/http-deps/lib/${lib}.a"; \
-        obj=$(ar t "/opt/http-deps/lib/${lib}.a" | head -1); \
+        obj=$(ar t "/opt/http-deps/lib/${lib}.a" | sed -n '1p'); \
         ( cd /tmp && ar x "/opt/http-deps/lib/${lib}.a" "$obj" \
             && file "$obj" > /tmp/file-type.out \
             && grep 'ELF 32-bit.*Intel 80386' /tmp/file-type.out >/dev/null \
