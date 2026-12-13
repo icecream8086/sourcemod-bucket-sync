@@ -3,17 +3,20 @@
 `template_ext::DistanceBatchFn`
 
 ```cpp
-bool fn(const float *ax, const float *ay, const float *az,
-        const float *bx, const float *by, const float *bz,
-        float *out, std::size_t count);
+bool fn(std::span<const float> ax, std::span<const float> ay,
+        std::span<const float> az, std::span<const float> bx,
+        std::span<const float> by, std::span<const float> bz,
+        std::span<float> out, std::size_t count);
 ```
 
-- Arrays are structure-of-arrays: `count` elements each.
-- **Returns `false` and writes nothing** when `count > MaxDistanceBatch()` or when
-  `count > 0` and any pointer is null (`ValidDistanceBatch`).
+- Arrays are structure-of-arrays: `count` elements each; each span must have
+  `size() >= count`.
+- **Returns `false` and writes nothing** when `count > MaxDistanceBatch()` or
+  when `count > 0` and any span is shorter than `count`
+  (`ValidDistanceBatch`).
 - For valid inputs, every `i` in `[0, count)`:
   `out[i] = sqrt((ax[i]-bx[i])^2 + (ay[i]-by[i])^2 + (az[i]-bz[i])^2)`
-- `count == 0` is a valid no-op (even with null pointers).
+- `count == 0` is a valid no-op (even with empty spans).
 - Output must be finite for finite inputs; symmetric in `a`/`b`; non-negative.
 
 SoA is intentionally chosen: the ISA variant becomes plain contiguous loads

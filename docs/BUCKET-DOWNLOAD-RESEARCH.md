@@ -330,6 +330,9 @@ dest = "left4dead2/maps/stu_campus_08.bsp"
 
 ### 10.3 命令
 
+> 2026-12-06 起以 `docs/BUCKET-SYNC.feature` 为准：新增延迟线（`idle_seconds`）、
+> forced 运行与控制台专属约束。下表保留为研究初稿，不再代表现行契约。
+
 | 命令 | 行为 |
 |---|---|
 | `sync` | 仅当无玩家且空闲超过阈值时开始同步 |
