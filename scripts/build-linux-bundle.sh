@@ -25,8 +25,7 @@ trap 'rm -rf "$build" || true' EXIT
 
 cmake -S "$here" -B "$build/cmake" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_C_COMPILER=clang \
-    -DCMAKE_CXX_COMPILER=clang++ \
+    -DCMAKE_TOOLCHAIN_FILE="$here/cmake/toolchains/clang-strict.cmake" \
     -DTEMPLATE_BUILD_EXTENSION=ON \
     -DTEMPLATE_BUILD_TESTS=OFF \
     -DTEMPLATE_ARCH=32 \
