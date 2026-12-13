@@ -21,22 +21,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Resolve build image
-        id: image
-        shell: bash
-        run: |
-          tag=$(sha256sum containers/build/Containerfile scripts/clang-strict.sh \
-                | sha256sum | cut -c1-16)
-          echo "ref=ghcr.io/icecream8086/sourcemod-bucket-sync-build:$tag" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
 
-      - uses: docker/login-action@v3
+      - name: Build project image
+        uses: docker/build-push-action@v6
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Pull build image
-        run: docker pull "${{ steps.image.outputs.ref }}"
+          context: .
+          file: containers/build/Containerfile
+          load: true
+          tags: bucket-build:ci
+          cache-from: type=gha,scope=bucket-build
+          cache-to: type=gha,mode=max,scope=bucket-build
 
       - name: Build extension bundle
         run: |
@@ -44,7 +39,7 @@ jobs:
           docker run --rm \
             -v "$PWD:/work" \
             -v "$PWD/linux-bundle:/out" \
-            "${{ steps.image.outputs.ref }}" \
+            bucket-build:ci \
             bash -c 'SM_SDK_DIR=/opt/sdk/sourcemod \
                      HL2SDK_DIR=/opt/sdk/hl2sdk \
                      OPENDAL_LIB=/opt/opendal/libopendal_c.so \
@@ -58,17 +53,16 @@ jobs:
   host-linux:
     name: host tests (Linux)
     runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/icecream8086/sourcemod-cpp-ext-template:alpha-0.0.1
     steps:
       - uses: actions/checkout@v4
-      - name: Install toolchain
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build clang
       - name: Configure
         run: |
           cmake -S . -B build -G Ninja \
             -DTEMPLATE_BUILD_EXTENSION=OFF \
             -DTEMPLATE_CXX_STANDARD=20 \
+            -DCMAKE_C_COMPILER=clang \
             -DCMAKE_CXX_COMPILER=clang++
       - name: Build
         run: cmake --build build -j2

@@ -25,7 +25,8 @@ trap 'rm -rf "$build" || true' EXIT
 
 cmake -S "$here" -B "$build/cmake" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_TOOLCHAIN_FILE="$here/cmake/toolchains/clang-strict.cmake" \
+    -DCMAKE_C_COMPILER=clang \
+    -DCMAKE_CXX_COMPILER=clang++ \
     -DTEMPLATE_BUILD_EXTENSION=ON \
     -DTEMPLATE_BUILD_TESTS=OFF \
     -DTEMPLATE_ARCH=32 \
@@ -34,6 +35,7 @@ cmake -S "$here" -B "$build/cmake" -G Ninja \
     -DTEMPLATE_GLIBC_MAX=2.36 \
     -DTEMPLATE_ABI_UND_SYMBOL_PATTERN=bucket_sync \
     -DTEMPLATE_EXT_ASYNC_LOG=ON \
+    -DBUCKET_ARCHIVE_ROOT="${BUCKET_ARCHIVE_ROOT:-/opt/archive-deps}" \
     -DSM_SDK_DIR="$SM_SDK_DIR" \
     -DHL2SDK_DIR="$HL2SDK_DIR"
 cmake --build "$build/cmake" --target template_ext check_glibc check_abi -j2

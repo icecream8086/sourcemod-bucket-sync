@@ -1,0 +1,17 @@
+# sync_map.toml —— 生产示例
+# 远程来源只支持 gamemaps details 与 Steam 创意工坊 URL；
+# 不支持在 CLI 里传任意 URL，也不解析 .vpk URL。
+#
+# 这个地图由 7 个必须物品 + 本体组成。
+# 必须物品需要 [remote.steam].details_api = "publishedfileservice"，
+# 否则旧接口看不到 children，只会下载本体。
+[[files]]
+url = "https://steamcommunity.com/sharedfiles/filedetails/?id=1586923137"
+dest = "left4dead2/addons/chernobyl/"
+sync = true
+
+# 单件 VPK 示例（不需要目录结尾）：
+# [[files]]
+# url = "https://steamcommunity.com/sharedfiles/filedetails/?id=3830961032"
+# dest = "left4dead2/addons/"
+# sync = true

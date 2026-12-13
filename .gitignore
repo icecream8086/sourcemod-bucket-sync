@@ -5,6 +5,28 @@
 compile_commands.json
 .cache/
 dist/
+__pycache__/
+*.pyc
 
 # SourcePawn compiled output; CI/package.sh builds it
 *.smx
+
+# Python (publisher desktop client)
+.venv/
+*.egg-info/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+/publisher/.local/
+/publisher/pytest-of-*/
+/publisher/pip-*/
+/publisher/tmp*/
+/publisher/bsp_*/
+/publisher/cfg_*/
+/publisher/docs/visual/current/
+/publisher/.tmp/
+/publisher/bsp-s3-*/
+/publisher/dist-onedir/
+/publisher/dist-windowed/
+/publisher/build/
+/publisher/startup-crash.log

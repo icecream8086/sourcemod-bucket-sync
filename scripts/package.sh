@@ -15,9 +15,13 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 dist="$here/dist"
 mkdir -p "$dist"
 
-image=${IMAGE:-localhost/sm-cc-strict-debian12:3}
+image=${IMAGE:-bucket-build:local}
 podman_cmd=${PODMAN_CMD:-podman}
 sdk_volume=${SDK_VOLUME:-sm-sdk}
+package_name=${PACKAGE_NAME:-bucket-sync-debian12.tar.gz}
+config_src=${CONFIG_SRC:-"$here/configs/bucket_sync.toml"}
+map_src=${MAP_SRC:-"$here/configs/sync_map.toml"}
+readme_src=${README_SRC:-}
 opendal_lib=${OPENDAL_LIB:-"$dist/libopendal_c.so"}
 if [[ ! -f "$opendal_lib" ]]; then
     echo "== libopendal_c.so missing; building it"
@@ -54,6 +58,7 @@ $podman_cmd run --rm --network none --user 0 \
             -DTEMPLATE_BUILD_EXTENSION=ON \
             -DTEMPLATE_ARCH=32 \
             -DTEMPLATE_CXX_STANDARD=20 \
+            -DTEMPLATE_SM_API_MAX=8 \
             -DTEMPLATE_GLIBC_MAX=2.36 \
             -DTEMPLATE_ABI_UND_SYMBOL_PATTERN=bucket_sync \
             -DTEMPLATE_EXT_ASYNC_LOG=ON \
@@ -75,10 +80,13 @@ $podman_cmd run --rm --network none \
 cp "$o/bucket_sync.smx" "$stage/addons/sourcemod/plugins/"
 
 cp "$opendal_lib" "$stage/addons/sourcemod/extensions/libopendal_c.so"
-cp "$here/configs/bucket_sync.toml" "$stage/addons/sourcemod/configs/"
-cp "$here/configs/sync_map.toml" "$stage/addons/sync_map.toml"
+cp "$config_src" "$stage/addons/sourcemod/configs/bucket_sync.toml"
+cp "$map_src" "$stage/addons/sync_map.toml"
 
-cat > "$stage/README.txt" <<'EOF'
+if [[ -n "$readme_src" ]]; then
+    cp "$readme_src" "$stage/README.txt"
+else
+    cat > "$stage/README.txt" <<'EOF'
 bucket-sync
 ===========
 
@@ -92,7 +100,9 @@ bucket-sync
 
 libopendal_c.so must stay next to bucket_sync.ext.2.l4d2.so.
 EOF
+fi
 
-tar czf "$dist/bucket-sync-debian12.tar.gz" -C "$stage" addons README.txt
-sha256sum "$dist/bucket-sync-debian12.tar.gz" | tee "$dist/SHA256SUMS"
-echo "== done: $dist/bucket-sync-debian12.tar.gz"
+tar czf "$dist/$package_name" -C "$stage" addons README.txt
+(cd "$dist" && sha256sum "$package_name" > SHA256SUMS)
+cat "$dist/SHA256SUMS"
+echo "== done: $dist/$package_name"

@@ -8,6 +8,11 @@
 #   桶内对象路径（raw）。空格/中文直接写；不要写成 http:// 或 s3:// URL。
 #   OpenDAL 负责 HTTP 层的百分号转义，这里不做二次编码。
 #
+# url
+#   远程页面，与 key 互斥。只支持 gamemaps details 和 Steam 创意工坊；
+#   由扩展在 worker 线程解析（匿名优先，账号只来自 bucket_sync.toml）。
+#   gamemaps 产出 zip；Steam 合集展开为多个文件，dest 必须是目录。
+#
 # dest
 #   本地目标，相对于 srcds 运行根目录（srcds_linux 所在目录，即 V社游戏根目录，
 #   例如 /home/container；不是 left4dead2/ 也不是 addons/）。
@@ -24,6 +29,13 @@
 #
 # sha256
 #   可选。64 位十六进制；配置后下载完成会强校验，不匹配保留旧文件。
+#
+# extract
+#   可选。auto | none | stream | after，覆盖 [sync].extract。
+#   auto: .tar.zst/.zst 边下边解（stream）；.gz/.tar.gz 下载后解（after）；
+#         .zip 不自动解压。
+#   解压条目的 dest 必须是以 / 结尾的目标目录，例如 "left4dead2/addons/pack/"。
+#   不支持 zip 解压（显式 stream/after 会配置报错）；后续用 sync unzip 手动处理。
 #
 #
 # ── 示例 ────────────────────────────────────────────────────────────────
@@ -54,3 +66,19 @@ dest = "left4dead2/addons/display_name.vpk"
 key = "materials/models/example/example.vmt"
 dest = "left4dead2/materials/models/example/example.vmt"
 sync = false
+
+# 6) 归档解压：tar.zst 默认边下边解到目录（内容通常是 .vpk，逐个体检）
+[[files]]
+key = "packs/bayani.tar.zst"
+dest = "left4dead2/addons/bayani/"
+# extract = "auto"     # 可选覆盖；none 表示不解压
+
+# 7) 远程来源：gamemaps（解析出 zip，先当文件下载；不自动解压）
+[[files]]
+url = "https://www.gamemaps.com/details/36516"
+dest = "left4dead2/addons/bayani.zip"
+
+# 8) Steam 创意工坊：单 item 可给文件或目录；合集必须给目录（末尾 /）
+[[files]]
+url = "https://steamcommunity.com/sharedfiles/filedetails/?id=3830961032"
+dest = "left4dead2/addons/workshop/"
