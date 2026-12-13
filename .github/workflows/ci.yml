@@ -63,7 +63,7 @@ jobs:
             -DTEMPLATE_BUILD_EXTENSION=OFF \
             -DTEMPLATE_CXX_STANDARD=20 \
             -DCMAKE_C_COMPILER=clang \
-            -DCMAKE_CXX_COMPILER=clang++-strict
+            -DCMAKE_CXX_COMPILER=clang++
       - name: Build
         run: cmake --build build -j2
       - name: Test
