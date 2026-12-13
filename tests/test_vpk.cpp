@@ -1,31 +1,37 @@
 #include "bucket_sync/vpk.h"
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace
 {
 void Push32(std::vector<std::uint8_t> &v, std::uint32_t x)
 {
-    v.push_back(static_cast<std::uint8_t>(x));
-    v.push_back(static_cast<std::uint8_t>(x >> 8));
-    v.push_back(static_cast<std::uint8_t>(x >> 16));
-    v.push_back(static_cast<std::uint8_t>(x >> 24));
+    const std::array<std::uint8_t, 4> bytes{
+        static_cast<std::uint8_t>(x), static_cast<std::uint8_t>(x >> 8),
+        static_cast<std::uint8_t>(x >> 16),
+        static_cast<std::uint8_t>(x >> 24)};
+    v.insert(v.end(), bytes.begin(), bytes.end());
 }
 void Push16(std::vector<std::uint8_t> &v, std::uint16_t x)
 {
-    v.push_back(static_cast<std::uint8_t>(x));
-    v.push_back(static_cast<std::uint8_t>(x >> 8));
+    const std::array<std::uint8_t, 2> bytes{
+        static_cast<std::uint8_t>(x), static_cast<std::uint8_t>(x >> 8)};
+    v.insert(v.end(), bytes.begin(), bytes.end());
 }
 void PushStr(std::vector<std::uint8_t> &v, const char *s)
 {
-    while (*s)
-        v.push_back(static_cast<std::uint8_t>(*s++));
-    v.push_back(0);
+    std::vector<std::uint8_t> bytes;
+    for (const char c : std::string_view(s))
+        bytes.push_back(static_cast<std::uint8_t>(c));
+    bytes.push_back(0);
+    v.insert(v.end(), bytes.begin(), bytes.end());
 }
 bool Write(const std::filesystem::path &p, const std::vector<std::uint8_t> &v)
 {
