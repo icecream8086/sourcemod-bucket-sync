@@ -326,6 +326,36 @@ extract = "stream"
     config = bucket_sync::LoadConfig(config_path, root, error);
     Check(config.has_value(), "shared archive dest is allowed");
 
+    // Directory targets may also be shared by a stream archive and an
+    // unresolved URL part, or by two URL entries. Concrete filenames are
+    // resolved later and JobBuilder still rejects collisions.
+    WriteFile(map_path, R"(
+[[files]]
+key = "a.tar.zst"
+dest = "addons/shared/"
+extract = "stream"
+
+[[files]]
+url = "https://steamcommunity.com/sharedfiles/filedetails/?id=3830961032"
+dest = "addons/shared/"
+)");
+    config = bucket_sync::LoadConfig(config_path, root, error);
+    Check(config.has_value(),
+          "archive and url may share a directory: " + error.Format());
+
+    WriteFile(map_path, R"(
+[[files]]
+url = "https://steamcommunity.com/sharedfiles/filedetails/?id=3830961032"
+dest = "addons/shared/"
+
+[[files]]
+url = "https://steamcommunity.com/sharedfiles/filedetails/?id=3830961033"
+dest = "addons/shared/"
+)");
+    config = bucket_sync::LoadConfig(config_path, root, error);
+    Check(config.has_value(),
+          "two url entries may share a directory: " + error.Format());
+
     // Path traversal in dest is rejected.
     WriteFile(map_path, R"(
 [[files]]
