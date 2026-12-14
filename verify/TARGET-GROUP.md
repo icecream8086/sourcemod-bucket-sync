@@ -1,7 +1,7 @@
 # Target 组事务：幂等性 + 高性能调度（形式化说明）
 
-状态：`verify/tla/BucketSyncTargetGroup.tla`（PlusCal）+ `verify/lean/BucketSync/TargetGroup.lean`，
-本机 gate 与远程 TLC/Lean 实际运行。**模型先于实现；当前实现已落地，见
+状态：`verify/tla/BucketSyncTargetGroup.tla`（PlusCal）+ `verify/lean/BucketSync/TargetGroup.lean`。
+模型先于实现；当前实现已落地，见
 [`docs/TARGET-GROUP-TRANSACTION.md`](../docs/TARGET-GROUP-TRANSACTION.md)。**
 
 ## 1. 要解决的问题

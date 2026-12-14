@@ -50,35 +50,10 @@ sys.exit(c.finish("my contract"))
 - 字符串模型不展开 SourceMod 的真实分词；需要时把 token 约束显式写进
   assumptions，`verify_sync_cli.py` 就是这么做的。
 
-## 回归清单（TLA+ / Lean / Sage / Z3）
+## 模型与契约
 
-一条命令跑全部（本地 Z3 + 远程 TLA+/Lean/Sage）：
-
-```bash
-python3 verify/run_formal.py --all          # 需要 ssh dev-pluscal / dev-lean + mathctl
-cmake --build build --target formal         # 同上；ctest -R formal 需 -DBUCKET_FORMAL_REMOTE=ON
-```
-
-期望表冻结在 `verify/run_formal.py`：故意 Defect 的 cfg 必须违反**指定**不变量，意外
-FAIL/BROKEN/超时都会让 gate 返回非 0；远程不可用报 BLOCKED（非 PASS）。证明与代码/测试/
-场景的对应关系见 [`TRACEABILITY.md`](TRACEABILITY.md)。
-
-本目录的四个工具链都要求**实际运行**，不接受“只写模型”。运行位置与命令：
-
-| 工具 | 运行位置 | 命令 |
-|---|---|---|
-| TLA+ (PlusCal) | 远程 `dev-pluscal`（TLC 2.19 / tla2tools 1.7.4，pcal 1.11） | `pcal -label X.tla` 然后 `tlc -cleanup -deadlock -config X.cfg X.tla` |
-| Lean 4 | 远程 `dev-lean`（Lean 4.37.0-rc1 + 预置 Mathlib `/workspace/mathlib4`） | `lake build` |
-| Sage | `mathlab` 账户容器（`sudo mathctl sage`，SageMath 10.10） | `mathctl sage /work/<script>.sage` |
-| Z3 | 本机 `python3` + `z3-solver` | `python3 verify/verify_*.py` |
-
-`lean`/`sage`/`tla` MCP 只能用来查语法或生成草稿；**PASS/FAIL 以远程账户的
-实际输出为准**（日志留在远程工作目录）。
-
-> `dev-pluscal` 的 `java` 不在登录 PATH 里：`tlc`/`pcal` 是 `/usr/local/bin` 下的
-> wrapper，内部 `exec /opt/java/openjdk/bin/java -cp /opt/tla/tla2tools.jar ...`。
-> `verify/run_formal.py` 先走 wrapper，再退回 `/opt/java/openjdk/bin/java` + jar，
-> 不依赖手工 export。
+TLA+/Lean/Sage 模型保留在 `verify/` 作为设计证据；本分支不包含依赖本地远程账户的
+形式化 CI gate。Z3 契约仍可用 `python3 verify/verify_*.py` 直接运行。
 
 ### transport=direct 的新模型
 
