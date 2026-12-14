@@ -134,10 +134,12 @@ PartialSidecars(const std::filesystem::path &target)
             std::filesystem::path(part.string() + ".durable")};
 }
 
-// Remote parts are recorded with their URL as the state identity.
+// Remote parts are recorded with their stable resolver identity (Steam
+// publishedfileid / gamemaps id); older state records used the resolved URL.
 bool IsRemotePartKey(std::string_view key)
 {
-    return key.rfind("http://", 0) == 0 || key.rfind("https://", 0) == 0;
+    return key.rfind("http://", 0) == 0 || key.rfind("https://", 0) == 0 ||
+           key.rfind("steam:", 0) == 0 || key.rfind("gamemaps:", 0) == 0;
 }
 
 // Removes one file; returns 1 when something was removed. A missing file is
