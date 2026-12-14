@@ -249,11 +249,11 @@ form and `steam://url/CommunityFilePage/<id>` are also accepted).
 
 `sync prune [dest]` deletes the local **dest** file, not the object key.
 A renamed entry (`dest` basename != `key` basename) is pruned by its `dest`.
-Extraction entries remove only files recorded from the archive's staging tree;
-unrelated files in a shared `addons/`/`cfg/` directory are preserved. If an
-older record has no managed manifest, prune refuses to delete a shared archive
-target and reports the reason; use a dedicated dest or `extract_into_subdir`.
-Staging directories are left to `sync clean`.
+Extraction entries remove only objects recorded in the committed archive
+manifest; unrelated files in a shared `addons/`/`cfg/` directory are preserved.
+If there is no complete, identity-matched manifest, prune refuses to delete an
+archive target and reports the reason; a dedicated dest does not bypass the
+manifest rule. Staging directories are left to `sync clean`.
 
 ## Secrets
 

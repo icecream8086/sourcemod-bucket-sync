@@ -22,11 +22,12 @@ public:
         std::string sha256;
     };
 
-    // One extracted file, relative to the archive destination directory.
+    // One extracted object, relative to the archive destination directory.
     struct ArchiveFile
     {
         std::uint64_t size = 0;
         std::string sha256;
+        bool directory = false;
     };
 
     // A successfully published archive tree. `identity` is the backend
@@ -40,6 +41,8 @@ public:
         // remove exactly those files from a shared destination. Older records
         // default false and are never treated as ownership proof.
         bool managed_files = false;
+        // Published target identity; documented below.
+        std::string target_generation;
         std::map<std::string, ArchiveFile> files;
     };
 

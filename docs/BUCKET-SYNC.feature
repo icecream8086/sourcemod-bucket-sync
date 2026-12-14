@@ -89,6 +89,8 @@
     那么 立即放弃等待并回到空闲
     并且 不发起任何下载
 
+  @actor_player @actor_rcon_player @action_sync
+  @smt_scenario_vocab
   场景: 有玩家时 sync 拒绝
     假设 服务器上有至少一名真实玩家
     当 输入 sync 命令
@@ -107,6 +109,8 @@
     那么 进入等待，等待结束后只同步选中的条目
     并且 等待期间玩家连接则放弃本次同步，不下载任何条目
 
+  @actor_game_console @actor_player @action_force
+  @smt_scenario_vocab
   场景: 强制同步忽略延迟线与玩家门禁
     假设 服务器上有真实玩家，或距最后一名玩家离开不足 idle_seconds
     当 在服务器控制台输入 sync force
@@ -173,6 +177,7 @@
     并且 最多同时使用配置的线程数下载分片
     并且 每个分片写入文件的正确偏移
 
+  @smt_scenario_vocab
   场景: 断点续传
     假设 传输策略为 ranged
     并且 下载被中断且磁盘上保留了临时文件和分片进度
@@ -188,6 +193,7 @@
     并且 校验失败的文件被隔离并记录原因
     并且 正式目录中不出现半成品文件
 
+  @smt_scenario_vocab
   场景: 多个归档共享目录按组事务发布
     假设 两个 extract=stream 的归档条目 dest 相同，且 key 不同
     当 执行 sync
@@ -212,6 +218,7 @@
     并且 正式目录中原有的其他文件保留
     并且 失败或取消时正式目录保持不变
 
+  @smt_scenario_vocab
   场景: 真流式归档不分片（transport=direct）
     假设 [sync].transport = "direct"
     并且 条目 extract = "stream"，dest 是目录
@@ -311,6 +318,8 @@
     并且 子目录布局与整树原子发布、幂等跳过、sync clean、sync prune 使用同一个 target
     并且 切换开关后旧布局文件不会被自动删除，需要操作者显式 prune/迁移
 
+  @actor_admin @object_archive @object_directory @action_prune @delete-folder @delete-contract
+  @smt_scenario_vocab
   场景: 归档 prune 不清理共享目录
     假设 归档直接解压到 left4dead2/addons/ 或 left4dead2/cfg/ 这类共享目录
     并且 目标中已有不属于该归档的文件
@@ -320,6 +329,8 @@
     并且 manifest 不是由暂存目录生成（旧记录/缺失）时，拒绝删除整个共享目标并报告原因
     并且 不得用 remove_all(dest) 清理共享 addons/cfg
 
+  @actor_admin @object_file @object_directory @action_clean @action_prune @delete-file
+  @smt_scenario_vocab
   场景: sync clean 与 sync prune 的删除边界
     假设 同步已完成
     当 执行 sync clean
@@ -618,6 +629,8 @@
     并且 未完成条目保留 .part 与断点
     并且 运行状态报告 cancelled
 
+  @actor_rcon_admin @actor_game_console @action_force @requires_console_only
+  @smt_scenario_vocab
   场景: forced 只能由服务器控制台触发
     假设 管理员在客户端输入 sm_sync force
     那么 命令被拒绝
@@ -684,6 +697,7 @@
     那么 不需要其他格式的配置文件
     并且 带宽限制不在插件内实现（由服务器/网络层负责）
 
+  @smt_scenario_vocab
   场景: 清理中断下载
     假设 存在上次中断留下的 .part、.part.sha256、.bitmap、.part.durable 或解压暂存目录
     并且 同步当前没有运行
@@ -708,6 +722,8 @@
     并且 逐条显示 key、dest、sync 开关、本地文件是否存在、大小
     并且 显示中断残留的 .part 是否存在及大小
 
+  @actor_admin @object_archive @object_file @action_prune @delete-folder @delete-file
+  @smt_scenario_vocab
   场景: 清理已下载的地图
     假设 sync 当前没有运行
     当 输入 sync prune
@@ -715,6 +731,62 @@
     并且 不删除 .part/.bitmap 断点文件或解压暂存目录
     并且 输出删除数量到服务器日志
 
+
+  @object_archive @object_directory @action_prune @delete-folder @draft
+  场景: 解压成功生成对象删除清单
+    假设 归档解压并成功发布到 target
+    那么 为本次归档写入删除清单
+    并且 清单记录本次创建的文件和目录，并区分 file 与 dir
+    并且 文件记录相对路径、大小和 sha256
+    并且 清单只包含 target 内的对象，不包含 target 外的路径
+    并且 清单与源归档身份绑定：key、大小、etag 或 mtime
+    并且 归档没有逐对象 KV 时，该清单就是 prune 的唯一所有权依据
+
+  @object_archive @object_directory @action_prune @delete-folder @draft
+  场景: prune 只消费删除清单
+    假设 归档直接解压到共享 addons/cfg，或解压到显式 dedicated 子目录
+    当 执行 sync prune
+    那么 只删除该归档删除清单中记录的对象
+    并且 删除文件前重新校验路径仍在 target 内
+    并且 目录只有属于本清单且删除文件后为空时才删除
+    并且 不清除 target 中任何未记录的文件或目录
+    并且 不使用 remove_all(target) 清理共享根
+    并且 清单缺失、身份不匹配或不可信时拒绝整树删除并报告原因
+
+  @object_archive @object_directory @action_prune @delete-folder @draft
+  场景: 共享根目录不做整树删除
+    假设 归档直接解压到 left4dead2/addons/ 或 left4dead2/cfg/
+    并且 target 内存在清单未记录的文件
+    当 执行 sync prune
+    那么 只删除清单记录的对象
+    并且 未记录文件保持不变
+    并且 target 根保持不变
+    并且 即使目录名等于归档 stem，也不得推断整个目录属于该归档
+
+  @object_archive @action_prune @draft
+  场景: 对象清单是发布与回收的契约
+    假设 解压发布成功并生成对象删除清单
+    当 后续 prune 或 clean 读取该 target
+    那么 以最近一次成功发布写入的清单为准
+    并且 新清单完整写入前旧清单继续生效
+    并且 崩溃后清单缺失或仍是旧清单时，不得推断整个 target 属于归档
+    并且 清单写入失败不得发布新 target
+
+  @object_archive @action_clean @draft
+  场景: clean 回收孤儿归档状态
+    假设 state 中存在归档记录，但其源 tar.zst 已不在 sync_map 或下载缓存
+    当 执行 sync clean
+    那么 删除该孤儿归档记录和关联的下载缓存、暂存与清单
+    并且 不删除已发布的正式文件或正式目录
+    并且 记录回收的归档记录数量
+    并且 仍被当前 sync_map 引用的归档记录不得回收
+
+  @object_archive @action_clean @draft
+  场景: clean 保留有效归档与清单
+    假设 归档记录仍匹配当前 tar.zst，且对象删除清单有效
+    当 执行 sync clean
+    那么 保留归档记录、对象删除清单和正式文件
+    并且 只清理 .part、.bitmap、.sha256、.durable、staging 和 merge 残留
 
   场景: 定时轮询状态
     假设 sync 正在运行或空闲

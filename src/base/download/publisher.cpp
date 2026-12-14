@@ -1,5 +1,6 @@
 #include "bucket_sync/download/publisher.h"
 
+#include "bucket_sync/archive_manifest.h"
 #include "bucket_sync/download/target_policy.h"
 #include "bucket_sync/fsync.h"
 #include "bucket_sync/sha256.h"
@@ -153,8 +154,23 @@ bool BuildArchiveManifest(
                     ec.message();
             return false;
         }
-        if (std::filesystem::is_directory(status))
+        if (it->path().filename() == kArchiveGenerationFileName &&
+            it->path().parent_path() == target)
             continue;
+        if (std::filesystem::is_directory(status))
+        {
+            const std::filesystem::path relative =
+                std::filesystem::relative(it->path(), target, ec);
+            if (ec)
+            {
+                error = "cannot resolve extracted directory: " + ec.message();
+                return false;
+            }
+            StateStore::ArchiveFile record;
+            record.directory = true;
+            files[relative.generic_string()] = std::move(record);
+            continue;
+        }
         if (!std::filesystem::is_regular_file(status))
         {
             error = "extracted tree contains a non-regular file: " +

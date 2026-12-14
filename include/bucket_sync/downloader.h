@@ -5,6 +5,7 @@
 #include "bucket_sync/config.h"
 #include "bucket_sync/download/job.h"
 #include "bucket_sync/download/target_policy.h"
+#include "bucket_sync/maintenance.h"
 #include "bucket_sync/progress.h"
 #include "bucket_sync/remote.h"
 #include "bucket_sync/result.h"
@@ -22,22 +23,6 @@
 
 namespace bucket_sync
 {
-
-// Removes stale .part / .part.bitmap / .part.sha256 / .part.durable files for
-// every configured entry (including entries with sync = false). File
-// destinations drop their sidecars; directory destinations drop the extraction
-// staging directory (<target>.extract.tmp). When a state manifest is configured
-// the sidecars of every recorded remote part are removed as well, so a
-// collection that was partially downloaded is cleaned up completely.
-// Never touches the final target files. Returns the number of removed files.
-[[nodiscard]] std::size_t CleanupPartialFiles(const SyncConfig &config, std::string &error);
-
-// Removes final target files for configured entries (does not touch .part).
-// File destinations remove the target; extracted archives remove the whole
-// directory. A remote collection (directory destination, no extraction) may
-// share its directory with other providers, so only files recorded in the
-// state manifest are removed and their entries are dropped.
-[[nodiscard]] std::size_t PruneDownloadedFiles(const SyncConfig &config, std::string &error);
 
 // Runs inside one worker task. Downloads every file in the sync config with
 // fixed-size range requests, resumable bitmaps and atomic replacement. Object

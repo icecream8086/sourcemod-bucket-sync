@@ -74,15 +74,47 @@ the backend identity: OpenDAL etag/mtime). Resume requires all three to match;
 a missing identity (backend without etag/mtime) or any mismatch restarts from
 byte 0. `stream` has no compressed bytes to keep, so it also restarts at 0.
 `sync clean` removes staging, the merge directory, the temporary archive and
-its sidecar; `sync prune` removes the whole extracted target directory.
+its sidecar; `sync prune` removes only files owned by the archive manifest and
+leaves a shared target root in place. Only `extract_into_subdir=true` gives the
+archive a dedicated `dest/<stem>` directory; prune still deletes only manifest
+objects there and never the whole directory.
 
-After a successful publish, the state manifest records
+After a successful publish, an object manifest is committed separately from
+the idempotency state: the complete manifest is written to a temp file before
+the target rename, then committed after publish, then the state record is
+saved. `sync prune` reads this manifest, not the state record; a missing or
+mismatched manifest means zero deletions. Before removing an existing object,
+prune also compares its sha256 with the manifest; a mismatch (for example a
+crash after a new target publish but before manifest commit) refuses that
+object instead of deleting new content.
+
+Every archive publish places a `.bucket-sync.generation` marker inside the
+target tree and records the same generation in each manifest entry. The marker
+is not a manifest object and is preserved by prune. Prune refuses the whole
+manifest entry when the marker is missing or differs, so an old manifest cannot
+delete a newly published target even when a path is reused with identical
+bytes or is a directory. A legacy state-only archive record is not migrated
+automatically; it is refused until the archive is published again with a
+manifest.
+
+Archive cache metadata (`.part.meta`) records `label`, size, identity and the
+explicit `state_key`. Clean uses the explicit key for ownership matching; old
+three-line object caches fall back to `label`. Group caches are split per
+member before an orphan index is removed.
+
+Maintenance code is split into `maintenance.cpp` (prune/clean entry points),
+`archive_gc.cpp` (read-only `PlanOrphanArchives` and mutating
+`ExecuteOrphanArchivePlan`) and `fs_ops.cpp` (shared sidecar/staging removal
+and containment checks). Manifest entry construction and generation assignment
+are centralized in `archive_manifest.cpp`.
+
+The state manifest records
 `archives[dest] = {key, size, identity, files{relative: {size, sha256}}}`.
 The next run probes the source size/identity, then hashes the recorded files:
 all entries present and unchanged → no download and no extraction. A missing
 or modified file, or a changed source identity, re-downloads and publishes the
-whole tree again. `sync prune <dest>` removes the target and its archive
-record, so the next run re-resolves/re-downloads.
+whole tree again. `sync prune <dest>` removes only manifest objects and the
+manifest entry, so the next run re-resolves/re-downloads.
 
 ## Build image
 
