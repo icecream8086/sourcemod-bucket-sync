@@ -2,23 +2,9 @@
 
 本文件回答一个问题：**“哪条证明/哪个反例保护哪段代码”**。
 
-所有结论都来自实际执行（远程账户 TLC/Lean/Sage + 本机 Z3），入口是：
-
-```bash
-python3 verify/run_formal.py --all            # 本地 Z3 + 远程 TLA+ / Lean / Sage
-python3 verify/run_formal.py --z3             # 只跑本机 Z3 契约
-python3 verify/run_formal.py --tla            # DirectStream / RunController 的 27 个 cfg
-python3 verify/run_formal.py --tla --tla-all  # 连同旧模型的全部 85 个 cfg
-python3 verify/run_formal.py --lean           # 远程 lake build + 6 个定理 #print axioms
-python3 verify/run_formal.py --sage           # mathlab mathctl sage 跑 direct_stream.sage
-
-cmake --build build --target formal           # 同上（--all）
-ctest -R formal                               # 仅当 -DBUCKET_FORMAL_REMOTE=ON
-```
-
-期望表在 `verify/run_formal.py` 的 `TLA_EXPECTED` 里冻结：**故意 Defect 的 cfg 必须违反
-文档里写的那一条不变量**；如果它突然不失败了（模型漂移或行为变化），gate 会失败，而不是
-被当成“通过”。远程不可用时 gate 输出 `BLOCKED` 并返回非 0，不会伪造 PASS。
+模型与 Z3 契约保留在本目录，作为设计与回归证据；本分支不包含依赖本地远程账户的
+形式化 CI gate。需要复跑时，使用仓库外的本地工具链执行对应模型；`verify/*.py` 中的
+Z3 契约可直接运行。
 
 ---
 
@@ -114,7 +100,7 @@ ctest -R formal                               # 仅当 -DBUCKET_FORMAL_REMOTE=ON
 
 ## 6. 期望表怎么维护
 
-1. 修改模型/代码后先手动跑对应 cfg：`python3 verify/run_formal.py --tla`（或 `--tla-all`）。
+1. 修改模型/代码后手动复跑对应 TLA+/Lean/Sage 模型（工具链不在本仓库内）。
 2. 若**预期 PASS 的 cfg 失败**：先判断是模型写错还是实现回归；修好后重跑。
 3. 若**预期 FAIL 的 cfg 不再失败**：说明“被保护的反例”消失了（通常是 bug 被修好，或模型
    漂移）。此时**不要**直接把期望改成 PASS 混过去：
