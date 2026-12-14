@@ -8,7 +8,7 @@ public Plugin myinfo =
     name = "Bucket Sync",
     author = "icecream8086",
     description = "Explicit empty-server asset sync from object storage",
-    version = "1.0.1",
+    version = "1.0.1-beta",
     url = ""
 };
 
