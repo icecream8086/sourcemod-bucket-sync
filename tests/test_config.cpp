@@ -326,6 +326,25 @@ extract = "stream"
     config = bucket_sync::LoadConfig(config_path, root, error);
     Check(config.has_value(), "shared archive dest is allowed");
 
+    // A directory dest for a plain object key appends the basename and is a
+    // file target, not a directory target. Prune/clean depend on this kind.
+    WriteFile(map_path, R"(
+[[files]]
+key = "maps/foo.vpk"
+dest = "left4dead2/addons/"
+)");
+    config = bucket_sync::LoadConfig(config_path, root, error);
+    Check(config.has_value(), "object key with dir dest parses: " + error.Format());
+    if (config)
+    {
+        Check(config->files[0].destination.kind ==
+                  bucket_sync::DestinationKind::File,
+              "object key with dir dest is a file target");
+        Check(config->files[0].destination.path ==
+                  "left4dead2/addons/foo.vpk",
+              "object key basename is appended to dir dest");
+    }
+
     // Directory targets may also be shared by a stream archive and an
     // unresolved URL part, or by two URL entries. Concrete filenames are
     // resolved later and JobBuilder still rejects collisions.

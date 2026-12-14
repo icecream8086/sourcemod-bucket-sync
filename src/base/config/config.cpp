@@ -980,12 +980,14 @@ std::optional<std::vector<SyncEntry>> LoadSyncMap(const std::filesystem::path &p
         SyncEntry item;
         item.source = std::move(source);
         item.destination.path = relative;
-        item.destination.kind = dest_is_directory ? DestinationKind::Directory
-                                                   : DestinationKind::File;
-        item.extract = extract_mode;
-        const bool target_is_directory =
+        const bool destination_is_directory =
             extract_mode != ExtractMode::None ||
             (is_url && dest_is_directory);
+        item.destination.kind = destination_is_directory
+                                   ? DestinationKind::Directory
+                                   : DestinationKind::File;
+        item.extract = extract_mode;
+        const bool target_is_directory = destination_is_directory;
         if (!is_url && extract_mode == ExtractMode::None && !dest_is_directory)
         {
             item.destination.renamed =
