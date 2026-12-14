@@ -1,7 +1,7 @@
 # Filesystem safety audit (2026-12-11)
 
-Scope: every destructive filesystem operation under `src/`, `plugins/`,
-`scripts/`, `publisher/scripts/` and `tools/`. Triggered by the archive-prune
+Scope: every destructive filesystem operation under `src/`, `plugins/` and
+`scripts/`. Triggered by the archive-prune
 bug that removed a shared `left4dead2/addons/` destination.
 
 ## Rules
@@ -31,7 +31,6 @@ bug that removed a shared `left4dead2/addons/` destination.
 | `state_store.cpp: Save` | `rename(temp,path)` | temp is `path + ".tmp"`; no recursive delete | state tests |
 | `extension.cpp: ResetConf` | writes config/map templates | does not touch addons/cfg contents | config tests / manual |
 | `scripts/*.sh` | `rm -rf "$work"` traps | all from `mktemp -d`; quoted | shell review |
-| `publisher/scripts/*.py` | `shutil.rmtree(tmp/work)` | all from `tempfile.mkdtemp` | Python script review |
 | `plugins/bucket_sync.sp` | `sync clean`/`sync prune` dispatch | no `clear` command; clean=sidecars/staging, prune=target | command help/tests |
 
 ## GoogleTest
