@@ -2,8 +2,10 @@
 """Repository-level module boundary checks.
 
 Semantic analysis belongs to clang-tidy. This small check only enforces
-project conventions that a single translation unit cannot see:
-raw thread construction, cross-layer includes, and legacy maintenance APIs.
+project conventions that a single translation unit cannot see: raw thread
+construction, direct persistence, and legacy maintenance APIs. Include-root
+boundaries are enforced by CMake targets (base targets cannot see
+include/extension).
 """
 
 from __future__ import annotations
@@ -70,20 +72,6 @@ def check() -> list[str]:
                     f"{name}:{number}: legacy maintenance string-error API"
                 )
 
-        if name.startswith("src/base/") or (
-            name.startswith("include/bucket_sync/")
-            and not name.startswith("include/bucket_sync/extension/")
-        ):
-            if re.search(
-                r'#include\s+[<"](?:bucket_sync/)?extension/', text
-            ):
-                violations.append(f"{name}: base includes extension header")
-            if re.search(
-                r"#include\s+[<\"].*(?:smsdk_ext|IPlayerHelpers|sourcemod)",
-                text,
-                re.IGNORECASE,
-            ):
-                violations.append(f"{name}: base includes SourceMod SDK")
     return violations
 
 

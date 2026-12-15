@@ -43,7 +43,7 @@ public:
                               std::string &error) const;
 
     [[nodiscard]] bool Remove(const std::filesystem::path &target,
-                              const std::string &key, std::string &error);
+                              const ArchiveKey &key, std::string &error);
 
     struct Record
     {
@@ -75,10 +75,10 @@ inline constexpr std::string_view kArchiveGenerationFileName =
     std::map<std::string, StateStore::ArchiveFile> files);
 
 // Compute and bind one generation to every entry of a target manifest.
-[[nodiscard]] std::string
+[[nodiscard]] TargetGeneration
 AssignArchiveGeneration(StateStore::ArchiveEntries &entries);
 
-[[nodiscard]] std::string
+[[nodiscard]] TargetGeneration
 ArchiveGenerationFor(const StateStore::ArchiveEntries &entries);
 
 [[nodiscard]] bool
@@ -87,6 +87,6 @@ WriteArchiveGenerationMarker(const std::filesystem::path &target,
 
 [[nodiscard]] bool
 ReadArchiveGenerationMarker(const std::filesystem::path &target,
-                            std::string &generation, std::string &error);
+                            TargetGeneration &generation, std::string &error);
 
 } // namespace bucket_sync

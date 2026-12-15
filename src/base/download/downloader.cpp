@@ -140,7 +140,7 @@ void ChunkedDownloader::Log(std::string_view message) const
     logger_(message);
 }
 
-std::string
+StateKey
 ChunkedDownloader::StateKeyFor(const std::filesystem::path &target) const
 {
     return targets_.state_key(target);
@@ -490,7 +490,7 @@ bool ChunkedDownloader::DownloadArchiveGroup(
                                      item.identity, item.files));
     }
 
-    const std::string generation =
+    const TargetGeneration generation =
         AssignArchiveGeneration(manifest_entries);
     if (!staged.empty() &&
         !WriteArchiveGenerationMarker(staged.front().staging, generation,

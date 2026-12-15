@@ -245,7 +245,7 @@ MaintenanceReport ExecutePrune(const PrunePlan &plan,
                         keys.push_back(key);
                 }
 
-                std::string target_generation;
+                TargetGeneration target_generation;
                 if (!ReadArchiveGenerationMarker(target, target_generation,
                                                  manifest_error))
                 {
@@ -261,7 +261,7 @@ MaintenanceReport ExecutePrune(const PrunePlan &plan,
                     const auto found = records->find(key);
                     if (found == records->end() || !found->second.managed_files)
                         continue;
-                    if (found->second.target_generation.empty() ||
+                    if (found->second.target_generation.Empty() ||
                         found->second.target_generation != target_generation)
                     {
                         AddIssue(report,
@@ -372,7 +372,8 @@ MaintenanceReport ExecutePrune(const PrunePlan &plan,
                     for (const std::string &key : keys)
                     {
                         std::string remove_error;
-                        if (!manifests.Remove(target, key, remove_error))
+                        if (!manifests.Remove(target, ArchiveKey(key),
+                                              remove_error))
                         {
                             AddIssue(report,
                                      MaintenanceIssueKind::ArchiveManifest,

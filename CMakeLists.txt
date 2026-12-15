@@ -54,6 +54,18 @@ set(SM_SDK_DIR "" CACHE PATH "SourceMod source tree (contains public/ and source
 set(HL2SDK_DIR "" CACHE PATH "hl2sdk-l4d2 source tree")
 set(MMSOURCE_DIR "" CACHE PATH "metamod-source source tree")
 
+if(WIN32)
+    message(STATUS
+        "Windows scaffold: platform ports are fail-closed stubs; "
+        "production Windows extension support is not implemented yet "
+        "(see docs/WINDOWS-PORT.md)")
+    if(TEMPLATE_BUILD_EXTENSION)
+        message(FATAL_ERROR
+            "Windows extension build is not supported yet; configure with "
+            "-DTEMPLATE_BUILD_EXTENSION=OFF to build the scaffold/tests.")
+    endif()
+endif()
+
 # Static 32-bit archive stack built by containers/build/Containerfile.
 set(BUCKET_ARCHIVE_ROOT "/opt/archive-deps" CACHE PATH
     "Prefix with static libarchive/zstd/zlib (built by containers/build/Containerfile)")
@@ -131,41 +143,47 @@ find_package(Threads REQUIRED)
 target_link_libraries(bucket_sync_async PUBLIC Threads::Threads)
 template_warnings(bucket_sync_async)
 
-find_path(BUCKET_LIBUV_INCLUDE_DIR uv.h
-    HINTS /opt/platform-deps/include)
-find_library(BUCKET_LIBUV_LIBRARY NAMES uv libuv.a
-    HINTS /opt/platform-deps/lib)
-if(BUCKET_LIBUV_INCLUDE_DIR AND BUCKET_LIBUV_LIBRARY)
-    add_library(bucket_libuv INTERFACE)
-    target_include_directories(bucket_libuv INTERFACE
-        "${BUCKET_LIBUV_INCLUDE_DIR}")
-    target_link_libraries(bucket_libuv INTERFACE
-        "${BUCKET_LIBUV_LIBRARY}" Threads::Threads)
-    set(BUCKET_LIBUV_TARGET bucket_libuv)
+add_library(bucket_sync_platform STATIC)
+if(WIN32)
+    target_sources(bucket_sync_platform PRIVATE
+        src/platform/win32/stub.cpp)
 else()
-    include(FetchContent)
-    set(LIBUV_BUILD_SHARED OFF CACHE BOOL "" FORCE)
-    set(LIBUV_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    set(LIBUV_BUILD_BENCH OFF CACHE BOOL "" FORCE)
-    FetchContent_Declare(libuv
-        GIT_REPOSITORY https://github.com/libuv/libuv.git
-        GIT_TAG v1.49.2
-        GIT_SHALLOW TRUE)
-    FetchContent_MakeAvailable(libuv)
-    set(BUCKET_LIBUV_TARGET uv_a)
+    find_path(BUCKET_LIBUV_INCLUDE_DIR uv.h
+        HINTS /opt/platform-deps/include)
+    find_library(BUCKET_LIBUV_LIBRARY NAMES uv libuv.a
+        HINTS /opt/platform-deps/lib)
+    if(BUCKET_LIBUV_INCLUDE_DIR AND BUCKET_LIBUV_LIBRARY)
+        add_library(bucket_libuv INTERFACE)
+        target_include_directories(bucket_libuv INTERFACE
+            "${BUCKET_LIBUV_INCLUDE_DIR}")
+        target_link_libraries(bucket_libuv INTERFACE
+            "${BUCKET_LIBUV_LIBRARY}" Threads::Threads)
+        set(BUCKET_LIBUV_TARGET bucket_libuv)
+    else()
+        include(FetchContent)
+        set(LIBUV_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+        set(LIBUV_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+        set(LIBUV_BUILD_BENCH OFF CACHE BOOL "" FORCE)
+        FetchContent_Declare(libuv
+            GIT_REPOSITORY https://github.com/libuv/libuv.git
+            GIT_TAG v1.49.2
+            GIT_SHALLOW TRUE)
+        FetchContent_MakeAvailable(libuv)
+        set(BUCKET_LIBUV_TARGET uv_a)
+    endif()
+    target_sources(bucket_sync_platform PRIVATE
+        src/platform/libuv/file_io.cpp
+        src/platform/libuv/dynamic_library.cpp
+        src/platform/libuv/memory_stats.cpp)
+    target_link_libraries(bucket_sync_platform PUBLIC
+        ${BUCKET_LIBUV_TARGET} Threads::Threads)
 endif()
 
-add_library(bucket_sync_platform STATIC
-    src/platform/libuv/file_io.cpp
-    src/platform/libuv/dynamic_library.cpp
-    src/platform/libuv/memory_stats.cpp)
 target_include_directories(bucket_sync_platform PUBLIC include)
 target_include_directories(bucket_sync_platform SYSTEM PUBLIC
     third_party/tl_expected/include)
 target_compile_definitions(bucket_sync_platform PUBLIC _FILE_OFFSET_BITS=64)
 target_compile_features(bucket_sync_platform PRIVATE cxx_std_20)
-target_link_libraries(bucket_sync_platform PUBLIC
-    ${BUCKET_LIBUV_TARGET} Threads::Threads)
 template_warnings(bucket_sync_platform)
 
 add_library(bucket_sync_config STATIC
@@ -555,6 +573,11 @@ if(TEMPLATE_BUILD_TESTS)
     template_warnings(bucket_sync_progress_tests)
     add_test(NAME bucket_sync_progress COMMAND bucket_sync_progress_tests)
 
+
+    add_executable(bucket_sync_event_sink_tests tests/test_event_sink.cpp)
+    target_link_libraries(bucket_sync_event_sink_tests PRIVATE bucket_sync_core)
+    template_warnings(bucket_sync_event_sink_tests)
+    add_test(NAME bucket_sync_event_sink COMMAND bucket_sync_event_sink_tests)
     add_executable(bucket_sync_async_tests tests/test_async.cpp)
     target_link_libraries(bucket_sync_async_tests PRIVATE bucket_sync_async)
     template_warnings(bucket_sync_async_tests)
@@ -568,6 +591,8 @@ if(TEMPLATE_BUILD_TESTS)
     add_executable(bucket_sync_config_store_tests
         tests/test_config_store.cpp
         src/extension/config_store.cpp)
+    target_include_directories(bucket_sync_config_store_tests PRIVATE
+        include/extension)
     target_link_libraries(bucket_sync_config_store_tests PRIVATE bucket_sync_core)
     template_warnings(bucket_sync_config_store_tests)
     add_test(NAME bucket_sync_config_store COMMAND bucket_sync_config_store_tests)
@@ -596,6 +621,8 @@ if(TEMPLATE_BUILD_TESTS)
     add_executable(bucket_sync_status_view_tests
         tests/test_status_view.cpp
         src/extension/status_view.cpp)
+    target_include_directories(bucket_sync_status_view_tests PRIVATE
+        include/extension)
     target_link_libraries(bucket_sync_status_view_tests PRIVATE bucket_sync_async)
     template_warnings(bucket_sync_status_view_tests)
     add_test(NAME bucket_sync_status_view COMMAND bucket_sync_status_view_tests)
@@ -603,6 +630,8 @@ if(TEMPLATE_BUILD_TESTS)
     add_executable(bucket_sync_run_controller_tests
         tests/test_run_controller.cpp
         src/extension/run_controller.cpp)
+    target_include_directories(bucket_sync_run_controller_tests PRIVATE
+        include/extension)
     target_link_libraries(bucket_sync_run_controller_tests PRIVATE bucket_sync_async)
     template_warnings(bucket_sync_run_controller_tests)
     add_test(NAME bucket_sync_run_controller
@@ -767,7 +796,8 @@ if(TEMPLATE_BUILD_EXTENSION)
         if(TEMPLATE_EXT_ASYNC_LOG)
             target_sources(template_ext PRIVATE src/base/async/async_log.cpp)
         endif()
-        target_include_directories(template_ext PRIVATE include src)
+        target_include_directories(template_ext PRIVATE
+            include include/extension src)
         # SDK / third-party headers are not ours to fix: keep them out of the
         # project's warning profile (template rule: SDK code is -isystem).
         target_include_directories(template_ext SYSTEM PRIVATE

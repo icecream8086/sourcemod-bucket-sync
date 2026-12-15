@@ -70,7 +70,7 @@ private:
                                           std::span<std::byte> out,
                                           std::string &error);
     // Manifest identity of a work item: path relative to the sync root.
-    [[nodiscard]] std::string StateKeyFor(const std::filesystem::path &target) const;
+    [[nodiscard]] StateKey StateKeyFor(const std::filesystem::path &target) const;
     void Log(std::string_view message) const;
 
     StorageBackend &backend_;

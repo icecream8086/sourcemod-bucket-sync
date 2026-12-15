@@ -10,6 +10,7 @@
 #include "bucket_sync/extension/config_store.h"
 #include "bucket_sync/extension/config_service.h"
 #include "bucket_sync/extension/composition_root.h"
+#include "bucket_sync/extension/event_adapters.h"
 #include "bucket_sync/extension/maintenance.h"
 #include "bucket_sync/extension/run_controller.h"
 #include "bucket_sync/extension/sync_service.h"

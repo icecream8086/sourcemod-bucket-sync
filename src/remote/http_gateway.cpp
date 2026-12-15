@@ -204,7 +204,7 @@ std::vector<HttpHeader> HttpGateway::SteamHeaders() const
 
 void HttpGateway::AppendSteamKey(std::string &body) const
 {
-    if (!HasSteamApiKey())
+    if (!options_.steam.api_key || options_.steam.api_key->empty())
         return;
     body += "&key=" + FormUrlEncode(*options_.steam.api_key);
 }
@@ -261,7 +261,8 @@ Result<HttpResponse> HttpGateway::GetSteamQuery(std::string_view path,
         request.url = JoinUrl(steam_bases_[steam_endpoint_], path);
         request.url += request.url.find('?') == std::string::npos ? "?" : "&";
         request.url += query;
-        if (steam_endpoint_ == 0 && HasSteamApiKey())
+        if (steam_endpoint_ == 0 && options_.steam.api_key &&
+            !options_.steam.api_key->empty())
         {
             request.url += "&key=";
             request.url += FormUrlEncode(*options_.steam.api_key);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "bucket_sync/strong_keys.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -42,7 +44,7 @@ public:
         // default false and are never treated as ownership proof.
         bool managed_files = false;
         // Published target identity; documented below.
-        std::string target_generation;
+        TargetGeneration target_generation;
         std::map<std::string, ArchiveFile> files;
     };
 

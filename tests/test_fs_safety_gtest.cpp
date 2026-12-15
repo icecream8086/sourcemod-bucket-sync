@@ -100,7 +100,7 @@ protected:
         record.size = 1;
         record.identity = "etag:test";
         record.managed_files = true;
-        record.target_generation = "gen-test";
+        record.target_generation = bucket_sync::TargetGeneration("gen-test");
         for (const std::string &name : files)
         {
             const std::filesystem::path path = root_ / dest / name;
@@ -338,7 +338,9 @@ TEST_F(FsSafetyTest, ArchiveManifestTempCommitAndScan)
     ASSERT_EQ(records.size(), 1u);
     EXPECT_EQ(records.front().target, root_ / "addons/shared");
 
-    ASSERT_TRUE(store.Remove(root_ / "addons/shared", "packs/a.tar.zst", error))
+    ASSERT_TRUE(store.Remove(root_ / "addons/shared",
+                             bucket_sync::ArchiveKey("packs/a.tar.zst"),
+                             error))
         << error;
     ASSERT_TRUE(store.Load(root_ / "addons/shared", loaded, error)) << error;
     EXPECT_TRUE(loaded.empty());

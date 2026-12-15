@@ -37,8 +37,8 @@ jobs:
             -DCMAKE_CXX_COMPILER=clang++
       - name: Run clang-tidy
         run: |
-          shopt -s globstar
-          mapfile -t files < <(printf '%s\n' src/base/**/*.cpp)
+          mapfile -t files < <(python3 -c \
+            'import json; [print(e["file"]) for e in json.load(open("build/compile_commands.json"))]')
           clang-tidy -p build --quiet \
             --extra-arg=-Wno-unknown-warning-option \
             "${files[@]}"

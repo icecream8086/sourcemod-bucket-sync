@@ -28,8 +28,8 @@ parse_entry(const nlohmann::json &value)
     archive.size = value.value("size", std::uint64_t{0});
     archive.identity = value.value("identity", std::string());
     archive.managed_files = value.value("managed_files", true);
-    archive.target_generation =
-        value.value("target_generation", std::string());
+    archive.target_generation = TargetGeneration(
+        value.value("target_generation", std::string()));
     for (const auto &[relative, object] : value["files"].items())
     {
         if (!object.is_object())
@@ -101,7 +101,8 @@ nlohmann::json serialize(const std::filesystem::path &target,
                                 {"size", archive.size},
                                 {"identity", archive.identity},
                                 {"managed_files", archive.managed_files},
-                                {"target_generation", archive.target_generation},
+                                {"target_generation",
+                                 archive.target_generation.value},
                                 {"files", std::move(objects)}};
     }
     return json;
@@ -130,9 +131,9 @@ StateStore::ArchiveEntry MakeArchiveManifestEntry(
     return record;
 }
 
-std::string AssignArchiveGeneration(StateStore::ArchiveEntries &entries)
+TargetGeneration AssignArchiveGeneration(StateStore::ArchiveEntries &entries)
 {
-    const std::string generation = ArchiveGenerationFor(entries);
+    const TargetGeneration generation = ArchiveGenerationFor(entries);
     for (auto &[key, archive] : entries)
     {
         (void)key;
@@ -141,7 +142,7 @@ std::string AssignArchiveGeneration(StateStore::ArchiveEntries &entries)
     return generation;
 }
 
-std::string ArchiveGenerationFor(const StateStore::ArchiveEntries &entries)
+TargetGeneration ArchiveGenerationFor(const StateStore::ArchiveEntries &entries)
 {
     Sha256 hash;
     auto update = [&](std::string_view value) {
@@ -165,7 +166,7 @@ std::string ArchiveGenerationFor(const StateStore::ArchiveEntries &entries)
             update("\0");
         }
     }
-    return Sha256::Hex(hash.Final());
+    return TargetGeneration(Sha256::Hex(hash.Final()));
 }
 
 bool WriteArchiveGenerationMarker(const std::filesystem::path &target,
@@ -197,7 +198,7 @@ bool WriteArchiveGenerationMarker(const std::filesystem::path &target,
 }
 
 bool ReadArchiveGenerationMarker(const std::filesystem::path &target,
-                                 std::string &generation,
+                                 TargetGeneration &generation,
                                  std::string &error)
 {
     const std::filesystem::path marker = target / kArchiveGenerationFileName;
@@ -214,7 +215,7 @@ bool ReadArchiveGenerationMarker(const std::filesystem::path &target,
         error = "empty target generation marker: " + marker.string();
         return false;
     }
-    generation = std::move(value);
+    generation = TargetGeneration(std::move(value));
     return true;
 }
 
@@ -317,7 +318,7 @@ bool ArchiveManifestStore::Commit(const std::filesystem::path &temp,
 }
 
 bool ArchiveManifestStore::Remove(const std::filesystem::path &target,
-                                  const std::string &key, std::string &error)
+                                  const ArchiveKey &key, std::string &error)
 {
     Entries entries;
     if (!Load(target, entries, error))

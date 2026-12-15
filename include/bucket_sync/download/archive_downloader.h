@@ -55,7 +55,7 @@ public:
         std::uint64_t size = 0;
         std::size_t entries = 0;
         bool manifest_ready = false;
-        std::string target_generation;
+        TargetGeneration target_generation;
         std::map<std::string, StateStore::ArchiveFile> files;
     };
 

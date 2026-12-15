@@ -171,7 +171,7 @@ bool ArchiveDownloader::FinishArchive(
         item.state_key, size, item.source->Identity(), manifest);
     StateStore::ArchiveEntries manifest_entries;
     manifest_entries.emplace(item.state_key, record);
-    const std::string generation =
+    const TargetGeneration generation =
         AssignArchiveGeneration(manifest_entries);
     record.target_generation = generation;
 
