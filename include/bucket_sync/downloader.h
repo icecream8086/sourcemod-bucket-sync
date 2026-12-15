@@ -6,6 +6,7 @@
 #include "bucket_sync/download/job.h"
 #include "bucket_sync/download/target_policy.h"
 #include "bucket_sync/maintenance.h"
+#include "bucket_sync/ownership_repository.h"
 #include "bucket_sync/progress.h"
 #include "bucket_sync/remote.h"
 #include "bucket_sync/result.h"
@@ -74,6 +75,7 @@ private:
     StorageBackend &backend_;
     const SyncConfig &config_;
     TargetPolicy targets_;
+    OwnershipRepository ownership_;
     StateStore state_;
     ProgressTracker &progress_;
     const CancellationToken &token_;

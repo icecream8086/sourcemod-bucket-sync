@@ -138,6 +138,7 @@ add_library(bucket_sync_core STATIC
     src/base/vpk/vpk.cpp
     src/base/state/state_store.cpp
     src/base/state/archive_manifest.cpp
+    src/base/state/ownership_repository.cpp
     src/base/maintenance/maintenance.cpp
     src/base/maintenance/fs_ops.cpp
     src/base/maintenance/archive_gc.cpp
@@ -426,6 +427,27 @@ if(TEMPLATE_BUILD_TESTS)
     target_link_libraries(bucket_sync_config_tests PRIVATE bucket_sync_core)
     template_warnings(bucket_sync_config_tests)
     add_test(NAME bucket_sync_config COMMAND bucket_sync_config_tests)
+
+    add_executable(bucket_sync_config_store_tests
+        tests/test_config_store.cpp
+        src/extension/config_store.cpp)
+    target_link_libraries(bucket_sync_config_store_tests PRIVATE bucket_sync_core)
+    template_warnings(bucket_sync_config_store_tests)
+    add_test(NAME bucket_sync_config_store COMMAND bucket_sync_config_store_tests)
+
+    add_executable(bucket_sync_maintenance_report_tests
+        tests/test_maintenance_report.cpp)
+    target_link_libraries(bucket_sync_maintenance_report_tests PRIVATE
+        bucket_sync_core)
+    template_warnings(bucket_sync_maintenance_report_tests)
+    add_test(NAME bucket_sync_maintenance_report
+             COMMAND bucket_sync_maintenance_report_tests)
+
+    add_executable(bucket_sync_ownership_tests
+        tests/test_ownership_repository.cpp)
+    target_link_libraries(bucket_sync_ownership_tests PRIVATE bucket_sync_core)
+    template_warnings(bucket_sync_ownership_tests)
+    add_test(NAME bucket_sync_ownership COMMAND bucket_sync_ownership_tests)
 
     add_executable(bucket_sync_remote_tests tests/test_remote.cpp)
     target_link_libraries(bucket_sync_remote_tests PRIVATE bucket_sync_remote)

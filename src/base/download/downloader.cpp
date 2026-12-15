@@ -127,6 +127,7 @@ ChunkedDownloader::ChunkedDownloader(StorageBackend &backend, const SyncConfig &
                                      bool unlimited_retry,
                                      RemoteResolver *resolver)
     : backend_(backend), config_(config), targets_(config),
+      ownership_(config.options.state_path),
       state_(config.options.state_path),
       progress_(progress), token_(token), logger_(std::move(logger)),
       unlimited_retry_(unlimited_retry), resolver_(resolver)
@@ -160,11 +161,13 @@ Result<void> ChunkedDownloader::Run()
         progress_.SetState(SyncState::Cancelling);
         return Fail("cancelled");
     }
-    if (state_.HasPath())
+    if (ownership_.HasPath())
     {
-        std::string state_error;
-        if (!state_.Load(state_error))
-            Log("state manifest ignored: " + state_error);
+        Result<StateStore> loaded = ownership_.LoadState();
+        if (loaded)
+            state_ = std::move(*loaded);
+        else
+            Log("state manifest ignored: " + loaded.error().Format());
     }
 
     // Plan everything (resolve remote entries, validate targets) before
@@ -496,8 +499,7 @@ bool ChunkedDownloader::DownloadArchiveGroup(
         return false;
     }
 
-    ArchiveManifestStore manifests(
-        ArchiveManifestDirectory(config_.options.state_path));
+    ArchiveManifestStore manifests = ownership_.Manifests();
     std::filesystem::path manifest_temp;
     if (!manifests.WriteTemp(target, manifest_entries, manifest_temp, error))
     {
@@ -529,9 +531,9 @@ bool ChunkedDownloader::DownloadArchiveGroup(
             state_.UpdateArchive(targets_.state_key(target), item.state_key,
                                  std::move(record));
         }
-        std::string save_error;
-        if (!state_.Save(save_error))
-            Log("archive group state save failed: " + save_error);
+        Result<void> saved = ownership_.SaveState(state_);
+        if (!saved)
+            Log("archive group state save failed: " + saved.error().Format());
     }
 
     cleanup();

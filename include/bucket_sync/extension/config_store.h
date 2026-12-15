@@ -1,6 +1,7 @@
 #pragma once
 
 #include "bucket_sync/config.h"
+#include "bucket_sync/runtime_paths.h"
 
 #include <filesystem>
 #include <mutex>
@@ -15,8 +16,7 @@ namespace bucket_sync
 class ConfigStore
 {
 public:
-    void SetPaths(std::filesystem::path config_path,
-                  std::filesystem::path game_root);
+    void SetRuntimePaths(RuntimePaths paths);
 
     // Replaces the snapshot on success; on failure clears it.
     [[nodiscard]] bool Load(ConfigError &error);
@@ -28,16 +28,15 @@ public:
 
     [[nodiscard]] const std::filesystem::path &ConfigPath() const
     {
-        return config_path_;
+        return runtime_paths_.config_file;
     }
     [[nodiscard]] const std::filesystem::path &GameRoot() const
     {
-        return game_root_;
+        return runtime_paths_.game_root;
     }
 
 private:
-    std::filesystem::path config_path_;
-    std::filesystem::path game_root_;
+    RuntimePaths runtime_paths_;
     mutable std::mutex mutex_;
     std::optional<SyncConfig> config_;
 };

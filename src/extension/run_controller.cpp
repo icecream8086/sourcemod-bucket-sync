@@ -9,7 +9,8 @@ namespace bucket_sync
 
 int RunController::Start(WorkerPool &pool, ProgressTracker &progress,
                          bool forced,
-                         std::function<void(CancellationToken &)> job)
+                         std::function<void(CancellationToken &)> job,
+                         ExceptionHandler on_exception)
 {
     std::lock_guard lock(mutex_);
     if (state_ != State::Idle)
@@ -22,9 +23,19 @@ int RunController::Start(WorkerPool &pool, ProgressTracker &progress,
     token_ = std::make_shared<CancellationToken>();
     const std::shared_ptr<CancellationToken> token = token_;
 
-    if (!pool.TrySubmit([this, token, job = std::move(job)](
+    if (!pool.TrySubmit([this, token, job = std::move(job),
+                         progress_ptr = &progress,
+                         on_exception = std::move(on_exception)](
                             CancellationToken &) {
-            job(*token);
+            RunGuarded(
+                "sync job",
+                [&] { job(*token); },
+                [progress_ptr,
+                 on_exception = std::move(on_exception)](std::string_view message) {
+                    progress_ptr->SetState(SyncState::Failed);
+                    if (on_exception)
+                        on_exception(message);
+                });
             Finish();
         }))
     {
@@ -37,14 +48,18 @@ int RunController::Start(WorkerPool &pool, ProgressTracker &progress,
     return 1;
 }
 
-int RunController::BeginMaintenance(WorkerPool &pool, std::function<void()> job)
+int RunController::BeginMaintenance(WorkerPool &pool, std::function<void()> job,
+                                    ExceptionHandler on_exception)
 {
     std::lock_guard lock(mutex_);
     if (state_ != State::Idle)
         return -1;
     state_ = State::Maintenance;
-    if (!pool.TrySubmit([this, job = std::move(job)](CancellationToken &) {
-            job();
+    if (!pool.TrySubmit([this, job = std::move(job),
+                         on_exception = std::move(on_exception)](
+                            CancellationToken &) {
+            RunGuarded("maintenance job", job,
+                       std::move(on_exception));
             Finish();
         }))
     {

@@ -3,6 +3,8 @@
 #include "bucket_sync/download/resume_store.h"
 #include "bucket_sync/download/retry.h"
 #include "bucket_sync/fsync.h"
+#include "bucket_sync/guarded_task.h"
+#include "bucket_sync/ownership_repository.h"
 #include "bucket_sync/sha256.h"
 #include "bucket_sync/unique_fd.h"
 #include "bucket_sync/vpk.h"
@@ -92,9 +94,11 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
                                               existing, &migrated);
             if (state_match && migrated)
             {
-                std::string save_error;
-                if (!context_.state.Save(save_error))
-                    Log("state migration save failed: " + save_error);
+                OwnershipRepository ownership(context_.options.state_path);
+                Result<void> saved = ownership.SaveState(context_.state);
+                if (!saved)
+                    Log("state migration save failed: " +
+                        saved.error().Format());
             }
             if (expected_match || state_match)
             {
@@ -227,6 +231,16 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
     const unsigned workers = std::max(
         1u, std::min<unsigned>(options.download.threads,
                                static_cast<unsigned>(std::max<std::uint64_t>(chunks, 1))));
+
+    auto report_thread_exception = [&](std::string_view message) {
+        {
+            std::lock_guard lock(error_mutex);
+            if (thread_error.empty())
+                thread_error = std::string(message);
+        }
+        failed.store(true, std::memory_order_relaxed);
+        queue.Close();
+    };
 
     auto worker = [&]() {
         while (!failed.load(std::memory_order_relaxed) && !context_.token.IsCancelled())
@@ -412,7 +426,7 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
         }
     };
 
-    std::jthread persister([&]() {
+    auto persister_body = [&]() {
         DigestRecord record;
         std::vector<std::uint64_t> batch;
         auto last_sync = std::chrono::steady_clock::now();
@@ -459,9 +473,12 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
                 failed.store(true, std::memory_order_relaxed);
             }
         }
+    };
+    std::jthread persister([&]() {
+        RunGuarded("chunk persister", persister_body, report_thread_exception);
     });
 
-    std::jthread monitor([&]() {
+    auto monitor_body = [&]() {
         const auto stall_ns =
             std::chrono::seconds(options.download.stall_seconds);
         auto last_stall = std::chrono::steady_clock::now() -
@@ -488,12 +505,17 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
                 last_stall = now;
             }
         }
+    };
+    std::jthread monitor([&]() {
+        RunGuarded("chunk monitor", monitor_body, report_thread_exception);
     });
 
     std::vector<std::jthread> threads;
     threads.reserve(workers);
     for (unsigned i = 0; i < workers; ++i)
-        threads.emplace_back(worker);
+        threads.emplace_back([&]() {
+            RunGuarded("chunk worker", worker, report_thread_exception);
+        });
     for (auto &thread : threads)
         thread.join();
     queue.Close();
@@ -573,9 +595,10 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
     if (context_.state.HasPath())
     {
         context_.state.Update(context_.targets.state_key(target), item.state_key, size, actual_hash);
-        std::string state_error;
-        if (!context_.state.Save(state_error))
-            Log("state manifest save failed: " + state_error);
+        OwnershipRepository ownership(context_.options.state_path);
+        Result<void> saved = ownership.SaveState(context_.state);
+        if (!saved)
+            Log("state manifest save failed: " + saved.error().Format());
     }
     context_.progress.FileFinished();
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(

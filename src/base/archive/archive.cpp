@@ -3,6 +3,7 @@
 #endif
 
 #include "bucket_sync/archive.h"
+#include "bucket_sync/guarded_task.h"
 #include "bucket_sync/unique_fd.h"
 
 #include <archive.h>
@@ -90,7 +91,12 @@ struct ArchiveExtractor::Impl
                  ": " + ec.message());
             return;
         }
-        worker_ = std::jthread([this] { Run(); });
+        worker_ = std::jthread([this] {
+            RunGuarded("archive worker", [this] { Run(); },
+                       [this](std::string_view message) {
+                           SetError(std::string(message));
+                       });
+        });
     }
 
     ~Impl()

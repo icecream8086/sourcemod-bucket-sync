@@ -42,8 +42,10 @@ std::size_t ChunkPool::Available()
     return free_.size();
 }
 
-WorkerPool::WorkerPool(unsigned threads, std::size_t queue_capacity)
-    : capacity_(queue_capacity == 0 ? 1 : queue_capacity)
+WorkerPool::WorkerPool(unsigned threads, std::size_t queue_capacity,
+                       ExceptionHandler exception_handler)
+    : capacity_(queue_capacity == 0 ? 1 : queue_capacity),
+      exception_handler_(std::move(exception_handler))
 {
     const unsigned count = threads == 0 ? 1 : threads;
     workers_.reserve(count);
@@ -113,7 +115,17 @@ void WorkerPool::Run()
         }
         if (token_.IsCancelled())
             continue;
-        task(token_);
+        RunGuarded("worker task", [&] { task(token_); },
+                   [this](std::string_view message) {
+                       token_.RequestCancel();
+                       if (exception_handler_)
+                           exception_handler_(message);
+                       else
+                           std::fprintf(stderr,
+                                        "bucket_sync: uncaught %.*s\n",
+                                        static_cast<int>(message.size()),
+                                        message.data());
+                   });
     }
 }
 

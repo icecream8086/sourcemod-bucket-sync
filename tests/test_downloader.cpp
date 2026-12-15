@@ -745,11 +745,10 @@ int TestRemoteCollectionPrune()
         staging << "junk";
     }
 
-    std::string clean_error;
-    (void)CleanupPartialFiles(config, clean_error);
-    if (clean_error.find("cannot") != std::string::npos)
+    const auto clean_report = CleanupPartialFilesReport(config);
+    if (clean_report.Summary().find("cannot") != std::string::npos)
     {
-        std::cerr << "clean error: " << clean_error << '\n';
+        std::cerr << "clean error: " << clean_report.Summary() << '\n';
         return Fail("clean reported an error");
     }
     if (fs::exists(root / "addons/shared/p1.bin.part") ||
@@ -760,8 +759,7 @@ int TestRemoteCollectionPrune()
     if (!fs::exists(root / "addons/shared/p1.bin"))
         return Fail("clean removed a finished remote part");
 
-    std::string prune_error;
-    const std::size_t removed = PruneDownloadedFiles(config, prune_error);
+    const std::size_t removed = PruneDownloadedFilesReport(config).removed;
     if (removed != 2)
         return Fail("remote prune removed count");
     if (fs::exists(root / "addons/shared/p1.bin") ||
@@ -883,9 +881,8 @@ int main()
         std::ofstream disabled_part(root / "addons/disabled.bin.part",
                                     std::ios::binary);
         disabled_part << "disabled";
-        std::string cleanup_error;
         const std::size_t removed =
-            bucket_sync::CleanupPartialFiles(config, cleanup_error);
+            bucket_sync::CleanupPartialFilesReport(config).removed;
         if (removed != 5)
             return Fail("cleanup removed count");
         if (std::filesystem::exists(root / "addons/a.bin.part"))
@@ -996,9 +993,8 @@ int main()
     }
 
     {
-        std::string prune_error;
         const std::size_t removed =
-            bucket_sync::PruneDownloadedFiles(config, prune_error);
+            bucket_sync::PruneDownloadedFilesReport(config).removed;
         if (removed != 1)
             return Fail("prune removed count");
         if (std::filesystem::exists(root / "addons/a.bin"))

@@ -44,7 +44,8 @@ MaintenanceService::MaintenanceService(ConfigStore &config,
 
 int MaintenanceService::Clean(WorkerPool &pool, std::string filter)
 {
-    return runs_.BeginMaintenance(pool, [this, filter = std::move(filter)]() {
+    return runs_.BeginMaintenance(
+        pool, [this, filter = std::move(filter)]() {
         ConfigError error;
         if (!config_.Load(error))
         {
@@ -59,7 +60,6 @@ int MaintenanceService::Clean(WorkerPool &pool, std::string filter)
                           [&filter](const SyncEntry &entry) {
                               return !MatchesKey(entry, filter);
                           });
-        std::string clean_error;
         const auto still_configured = [this](std::string_view key) {
             ConfigError reload_error;
             if (!config_.Load(reload_error))
@@ -75,19 +75,23 @@ int MaintenanceService::Clean(WorkerPool &pool, std::string filter)
             }
             return false;
         };
-        const std::size_t removed =
-            CleanupPartialFiles(*config, clean_error, still_configured);
-        if (!clean_error.empty())
-            diagnostics_.Error("clean: " + clean_error);
+        const MaintenanceReport report =
+            CleanupPartialFilesReport(*config, still_configured);
+        if (!report.Ok())
+            diagnostics_.Error("clean: " + report.Summary());
         else
-            diagnostics_.Info("clean removed " + std::to_string(removed) +
+            diagnostics_.Info("clean removed " + std::to_string(report.removed) +
                               " file(s)");
-    });
+        },
+        [this](std::string_view message) {
+            diagnostics_.Error("clean worker: " + std::string(message));
+        });
 }
 
 int MaintenanceService::Prune(WorkerPool &pool, std::string filter)
 {
-    return runs_.BeginMaintenance(pool, [this, filter = std::move(filter)]() {
+    return runs_.BeginMaintenance(
+        pool, [this, filter = std::move(filter)]() {
         ConfigError error;
         if (!config_.Load(error))
         {
@@ -102,20 +106,22 @@ int MaintenanceService::Prune(WorkerPool &pool, std::string filter)
                           [&filter](const SyncEntry &entry) {
                               return !MatchesDest(entry, filter);
                           });
-        std::string prune_error;
-        const std::size_t removed =
-            PruneDownloadedFiles(*config, prune_error);
-        if (!prune_error.empty())
-            diagnostics_.Error("prune: " + prune_error);
+        const MaintenanceReport report = PruneDownloadedFilesReport(*config);
+        if (!report.Ok())
+            diagnostics_.Error("prune: " + report.Summary());
         else
-            diagnostics_.Info("prune removed " + std::to_string(removed) +
+            diagnostics_.Info("prune removed " + std::to_string(report.removed) +
                               " file(s)");
-    });
+        },
+        [this](std::string_view message) {
+            diagnostics_.Error("prune worker: " + std::string(message));
+        });
 }
 
 int MaintenanceService::ResetConf(WorkerPool &pool)
 {
-    return runs_.BeginMaintenance(pool, [this]() {
+    return runs_.BeginMaintenance(
+        pool, [this]() {
         std::filesystem::path map_path =
             config_.GameRoot() / "left4dead2/addons/sync_map.toml";
         auto cached = config_.Snapshot();
@@ -143,7 +149,10 @@ int MaintenanceService::ResetConf(WorkerPool &pool)
             diagnostics_.Info("resetconf: wrote " +
                               config_.ConfigPath().string() + " and " +
                               map_path.string());
-    });
+        },
+        [this](std::string_view message) {
+            diagnostics_.Error("maintenance worker: " + std::string(message));
+        });
 }
 
 } // namespace bucket_sync

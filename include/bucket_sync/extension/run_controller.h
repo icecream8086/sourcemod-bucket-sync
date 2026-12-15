@@ -36,10 +36,12 @@ public:
     // 1 queued, 0 blocked by players (checked by caller), -1 submit failed,
     // 2 already running.
     int Start(WorkerPool &pool, ProgressTracker &progress, bool forced,
-              std::function<void(CancellationToken &)> job);
+              std::function<void(CancellationToken &)> job,
+              ExceptionHandler on_exception = {});
 
     // 1 queued, -1 busy/submit failed.
-    int BeginMaintenance(WorkerPool &pool, std::function<void()> job);
+    int BeginMaintenance(WorkerPool &pool, std::function<void()> job,
+                         ExceptionHandler on_exception = {});
 
     bool Cancel(ProgressTracker &progress);
     PlayerJoin OnPlayerJoined(ProgressTracker &progress);

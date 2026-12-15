@@ -1,4 +1,5 @@
 #include "bucket_sync/download/archive_downloader.h"
+#include "bucket_sync/ownership_repository.h"
 
 #include "bucket_sync/archive_manifest.h"
 #include "bucket_sync/archive.h"
@@ -196,8 +197,8 @@ bool ArchiveDownloader::FinishArchive(
     if (!WriteArchiveGenerationMarker(staging, generation, error))
         return false;
 
-    ArchiveManifestStore manifests(
-        ArchiveManifestDirectory(context_.options.state_path));
+    OwnershipRepository ownership(context_.options.state_path);
+    ArchiveManifestStore manifests = ownership.Manifests();
     std::filesystem::path manifest_temp;
     if (!manifests.WriteTemp(target, manifest_entries, manifest_temp, error))
         return false;
@@ -216,9 +217,9 @@ bool ArchiveDownloader::FinishArchive(
     {
         context_.state.UpdateArchive(context_.targets.state_key(target),
                                      item.state_key, std::move(record));
-        std::string save_error;
-        if (!context_.state.Save(save_error))
-            Log("archive state save failed: " + save_error);
+        Result<void> saved = ownership.SaveState(context_.state);
+        if (!saved)
+            Log("archive state save failed: " + saved.error().Format());
     }
     context_.progress.FileFinished();
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(

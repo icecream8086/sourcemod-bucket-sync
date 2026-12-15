@@ -16,6 +16,7 @@
 #include "bucket_sync/extension/run_controller.h"
 #include "bucket_sync/extension/status_view.h"
 #include "bucket_sync/extension/diagnostics.h"
+#include "bucket_sync/runtime_paths.h"
 #ifdef BUCKET_ARCHIVE_ENABLED
 #include "bucket_sync/archive.h"
 #endif
@@ -113,7 +114,6 @@ public:
         char state_path[PLATFORM_MAX_PATH];
         g_pSM->BuildPath(Path_SM, state_path, sizeof(state_path),
                          "data/bucket_sync_state.json");
-        state_path_ = state_path;
         char game_path[PLATFORM_MAX_PATH];
         g_pSM->BuildPath(Path_Game, game_path, sizeof(game_path), "");
         // BuildPath may return a directory with a trailing separator; strip it
@@ -124,11 +124,16 @@ public:
         {
             game_dir = game_dir.parent_path();
         }
-        game_root_ = game_dir.parent_path();
-        config_store_.SetPaths(config_path_, game_root_);
+        const std::filesystem::path game_root = game_dir.parent_path();
 
         char log_path[PLATFORM_MAX_PATH];
         g_pSM->BuildPath(Path_SM, log_path, sizeof(log_path), "logs/bucket_sync.log");
+        RuntimePaths runtime_paths =
+            MakeRuntimePaths(game_root, config_path_, state_path, log_path);
+        if (!runtime_paths.Valid())
+            g_pSM->LogError(myself,
+                            "[bucket-sync] incomplete runtime paths; state/log/config unavailable");
+        config_store_.SetRuntimePaths(std::move(runtime_paths));
         if (!diagnostics_.Start(log_path))
             g_pSM->LogError(myself, "[bucket-sync] cannot open diagnostic log %s",
                             log_path);
@@ -136,7 +141,11 @@ public:
         LogDiag("archive stack: " + ArchiveStackVersion());
 #endif
 
-        worker_pool_ = std::make_unique<WorkerPool>(2, 64);
+        worker_pool_ = std::make_unique<WorkerPool>(
+            2, 64, [this](std::string_view message) {
+                DiagError("worker: " + std::string(message));
+                progress_.SetState(SyncState::Failed);
+            });
         (void)worker_pool_->TrySubmit(
             [this](CancellationToken &) { LoadConfigSync(); });
 
@@ -238,7 +247,10 @@ public:
         return run_controller_.Start(
             *worker_pool_, progress_, force,
             [this, force, config = std::move(config)](
-                CancellationToken &token) { RunSync(token, config, force); });
+                CancellationToken &token) { RunSync(token, config, force); },
+            [this](std::string_view message) {
+                DiagError("worker: " + std::string(message));
+            });
     }
 
     void CancelCurrent()
@@ -635,8 +647,6 @@ public:
 
 private:
     std::filesystem::path config_path_;
-    std::filesystem::path state_path_;
-    std::filesystem::path game_root_;
     Diagnostics diagnostics_;
     ConfigStore config_store_;
     PlayerGate players_;
