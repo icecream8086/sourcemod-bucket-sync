@@ -137,6 +137,10 @@ add_library(bucket_sync_core STATIC
     src/base/crypto/sha256.cpp
     src/base/vpk/vpk.cpp
     src/base/state/state_store.cpp
+    src/base/state/archive_manifest.cpp
+    src/base/maintenance/maintenance.cpp
+    src/base/maintenance/fs_ops.cpp
+    src/base/maintenance/archive_gc.cpp
     src/base/download/target_policy.cpp
     src/base/codec/url_codec.cpp
     src/base/util/memory.cpp

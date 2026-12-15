@@ -111,14 +111,4 @@ std::string TargetPolicy::state_key(const std::filesystem::path &target) const
     return target.lexically_normal().string();
 }
 
-bool TargetPolicy::dedicated_archive(const SyncEntry &entry) const
-{
-    if (entry.extract == ExtractMode::None)
-        return false;
-    if (extract_into_subdir_)
-        return true;
-    return target(entry).filename() ==
-           std::filesystem::path(archive_stem(entry));
-}
-
 } // namespace bucket_sync

@@ -818,7 +818,14 @@ std::optional<std::vector<SyncEntry>> LoadSyncMap(const std::filesystem::path &p
     std::vector<SyncEntry> entries;
     entries.reserve(files->size());
     std::set<std::string> seen_keys;
-    std::map<std::string, bool> seen_dests;
+    // A dest may be shared only when every user names a directory. The actual
+    // per-file targets are resolved later (URL parts) or published as one
+    // archive tree; two concrete file targets must stay unique.
+    struct SeenDest
+    {
+        bool directory = false;
+    };
+    std::map<std::string, SeenDest> seen_dests;
 
     for (const auto &node : *files)
     {
@@ -973,9 +980,14 @@ std::optional<std::vector<SyncEntry>> LoadSyncMap(const std::filesystem::path &p
         SyncEntry item;
         item.source = std::move(source);
         item.destination.path = relative;
-        item.destination.kind = dest_is_directory ? DestinationKind::Directory
-                                                   : DestinationKind::File;
+        const bool destination_is_directory =
+            extract_mode != ExtractMode::None ||
+            (is_url && dest_is_directory);
+        item.destination.kind = destination_is_directory
+                                   ? DestinationKind::Directory
+                                   : DestinationKind::File;
         item.extract = extract_mode;
+        const bool target_is_directory = destination_is_directory;
         if (!is_url && extract_mode == ExtractMode::None && !dest_is_directory)
         {
             item.destination.renamed =
@@ -1000,9 +1012,10 @@ std::optional<std::vector<SyncEntry>> LoadSyncMap(const std::filesystem::path &p
             const auto existing = seen_dests.find(normalized_dest);
             if (existing != seen_dests.end())
             {
-                // Multiple archives may share one target; a file target or a
-                // mixed archive/file target must stay unique.
-                if (!existing->second || item.extract == ExtractMode::None)
+                // Sharing is only safe between directory targets: archive
+                // trees and unresolved URL parts resolve to distinct files
+                // later, where JobBuilder performs the concrete target check.
+                if (!existing->second.directory || !target_is_directory)
                 {
                     error.message = "duplicate enabled dest in sync map: " +
                                     *dest;
@@ -1012,7 +1025,7 @@ std::optional<std::vector<SyncEntry>> LoadSyncMap(const std::filesystem::path &p
             else
             {
                 seen_dests.emplace(normalized_dest,
-                                   item.extract != ExtractMode::None);
+                                   SeenDest{target_is_directory});
             }
         }
 

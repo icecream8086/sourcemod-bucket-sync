@@ -61,6 +61,8 @@ bool StateStore::Load(std::string &error)
                 archive.identity = value.value("identity", std::string());
                 archive.managed_files =
                     value.value("managed_files", false);
+                archive.target_generation =
+                    value.value("target_generation", std::string());
                 for (const auto &[relative, file] : value["files"].items())
                 {
                     if (!file.is_object())
@@ -68,6 +70,12 @@ bool StateStore::Load(std::string &error)
                     ArchiveFile record;
                     record.size = file.value("size", std::uint64_t{0});
                     record.sha256 = file.value("sha256", std::string());
+                    record.directory = file.value("directory", false);
+                    if (record.directory)
+                    {
+                        archive.files[relative] = std::move(record);
+                        continue;
+                    }
                     if (record.sha256.size() != 64)
                         continue;
                     archive.files[relative] = std::move(record);
@@ -129,11 +137,13 @@ bool StateStore::Save(std::string &error) const
             nlohmann::json files = nlohmann::json::object();
             for (const auto &[relative, record] : archive.files)
                 files[relative] = {{"size", record.size},
-                                   {"sha256", record.sha256}};
+                                   {"sha256", record.sha256},
+                                   {"directory", record.directory}};
             target[key] = {{"key", archive.key},
                            {"size", archive.size},
                            {"identity", archive.identity},
                            {"managed_files", archive.managed_files},
+                           {"target_generation", archive.target_generation},
                            {"files", std::move(files)}};
         }
         json["archives"][dest] = std::move(target);

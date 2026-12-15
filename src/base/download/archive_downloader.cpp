@@ -1,5 +1,6 @@
 #include "bucket_sync/download/archive_downloader.h"
 
+#include "bucket_sync/archive_manifest.h"
 #include "bucket_sync/archive.h"
 #include "bucket_sync/download/archive_sink.h"
 #include "bucket_sync/download/file_sink.h"
@@ -99,17 +100,19 @@ struct ArchiveMeta
 {
     std::uint64_t size = 0;
     std::string identity;
+    std::string state_key;
 };
 
 bool WriteArchiveMeta(const std::filesystem::path &archive_temp,
                       std::string_view label, std::uint64_t size,
-                      std::string_view identity)
+                      std::string_view identity, std::string_view state_key)
 {
     std::ofstream out(ArchiveMetaPath(archive_temp),
                       std::ios::binary | std::ios::trunc);
     if (!out)
         return false;
-    out << label << '\n' << size << '\n' << identity << '\n';
+    out << label << '\n' << size << '\n' << identity << '\n'
+        << state_key << '\n';
     return static_cast<bool>(out);
 }
 
@@ -126,6 +129,9 @@ ReadArchiveMeta(const std::filesystem::path &archive_temp, std::string_view labe
         return std::nullopt;
     in.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
     std::getline(in, meta.identity);
+    std::getline(in, meta.state_key);
+    if (meta.state_key.empty())
+        meta.state_key = stored_label;
     if (stored_label != label)
         return std::nullopt;
     return meta;
@@ -155,6 +161,19 @@ bool ArchiveDownloader::FinishArchive(
     std::string manifest_error;
     const bool manifest_ready =
         BuildArchiveManifest(staging, manifest, manifest_error);
+    if (!manifest_ready)
+    {
+        error = "archive manifest failed: " + manifest_error;
+        return false;
+    }
+    StateStore::ArchiveEntry record = MakeArchiveManifestEntry(
+        item.state_key, size, item.source->Identity(), manifest);
+    StateStore::ArchiveEntries manifest_entries;
+    manifest_entries.emplace(item.state_key, record);
+    const std::string generation =
+        AssignArchiveGeneration(manifest_entries);
+    record.target_generation = generation;
+
     if (staged != nullptr)
     {
         staged->target = target;
@@ -164,6 +183,7 @@ bool ArchiveDownloader::FinishArchive(
         staged->size = size;
         staged->entries = entries;
         staged->manifest_ready = manifest_ready;
+        staged->target_generation = generation;
         staged->files = std::move(manifest);
         const auto elapsed =
             std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -173,28 +193,32 @@ bool ArchiveDownloader::FinishArchive(
         return true;
     }
 
-    if (!PublishExtracted(staging, target, error))
+    if (!WriteArchiveGenerationMarker(staging, generation, error))
         return false;
+
+    ArchiveManifestStore manifests(
+        ArchiveManifestDirectory(context_.options.state_path));
+    std::filesystem::path manifest_temp;
+    if (!manifests.WriteTemp(target, manifest_entries, manifest_temp, error))
+        return false;
+
+    if (!PublishExtracted(staging, target, error))
+    {
+        std::error_code ignored;
+        std::filesystem::remove(manifest_temp, ignored);
+        return false;
+    }
+
+    if (!manifests.Commit(manifest_temp, target, error))
+        return false;
+
     if (context_.state.HasPath())
     {
-        if (manifest_ready)
-        {
-            StateStore::ArchiveEntry record;
-            record.key = item.state_key;
-            record.size = size;
-            record.identity = item.source->Identity();
-            record.files = std::move(manifest);
-            record.managed_files = true;
-            context_.state.UpdateArchive(context_.targets.state_key(target),
-                                         item.state_key, std::move(record));
-            std::string save_error;
-            if (!context_.state.Save(save_error))
-                Log("archive state save failed: " + save_error);
-        }
-        else
-        {
-            Log("archive manifest skipped: " + manifest_error);
-        }
+        context_.state.UpdateArchive(context_.targets.state_key(target),
+                                     item.state_key, std::move(record));
+        std::string save_error;
+        if (!context_.state.Save(save_error))
+            Log("archive state save failed: " + save_error);
     }
     context_.progress.FileFinished();
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -589,7 +613,7 @@ bool ArchiveDownloader::RunMode(const DownloadJob &item, std::uint64_t index,
         {
             // A missing sidecar only costs the next resume, not this run.
             if (!WriteArchiveMeta(archive_temp, item.label, size,
-                                  item.source->Identity()))
+                                  item.source->Identity(), item.state_key))
                 Log("archive meta write failed: " +
                     PathString(archive_meta));
         }

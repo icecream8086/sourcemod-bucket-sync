@@ -697,8 +697,12 @@ int TestRemoteCollectionPrune()
     resolver.handler = [&](const RemoteUrl &,
                            const CancellationToken &) -> Result<FetchPlan> {
         FetchPlan plan;
-        plan.parts.push_back(MakePart(first_url, "p1.bin", first.size()));
-        plan.parts.push_back(MakePart(second_url, "p2.bin", second.size()));
+        auto first_part = MakePart(first_url, "p1.bin", first.size());
+        first_part.identity = "steam:101";
+        plan.parts.push_back(std::move(first_part));
+        auto second_part = MakePart(second_url, "p2.bin", second.size());
+        second_part.identity = "steam:102";
+        plan.parts.push_back(std::move(second_part));
         return plan;
     };
 

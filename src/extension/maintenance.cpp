@@ -60,7 +60,23 @@ int MaintenanceService::Clean(WorkerPool &pool, std::string filter)
                               return !MatchesKey(entry, filter);
                           });
         std::string clean_error;
-        const std::size_t removed = CleanupPartialFiles(*config, clean_error);
+        const auto still_configured = [this](std::string_view key) {
+            ConfigError reload_error;
+            if (!config_.Load(reload_error))
+                return true;
+            auto snapshot = config_.Snapshot();
+            if (!snapshot)
+                return true;
+            for (const SyncEntry &entry : snapshot->files)
+            {
+                if (entry.extract != ExtractMode::None &&
+                    SourceName(entry.source) == key)
+                    return true;
+            }
+            return false;
+        };
+        const std::size_t removed =
+            CleanupPartialFiles(*config, clean_error, still_configured);
         if (!clean_error.empty())
             diagnostics_.Error("clean: " + clean_error);
         else

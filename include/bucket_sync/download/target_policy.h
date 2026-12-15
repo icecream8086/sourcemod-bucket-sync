@@ -31,10 +31,6 @@ public:
     [[nodiscard]] std::string archive_name(const SyncEntry &entry) const;
     [[nodiscard]] std::string archive_stem(const SyncEntry &entry) const;
 
-    // True when the archive target is its own dest/<stem> directory (or
-    // extract_into_subdir was enabled), so whole-tree prune is safe.
-    [[nodiscard]] bool dedicated_archive(const SyncEntry &entry) const;
-
     [[nodiscard]] static std::filesystem::path normalize(std::filesystem::path path);
     [[nodiscard]] static std::filesystem::path staging_for(
         const std::filesystem::path &target);

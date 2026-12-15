@@ -1048,9 +1048,11 @@ int main()
             std::string prune_error;
             (void)bucket_sync::PruneDownloadedFiles(config, prune_error);
             ok = ok && !std::filesystem::exists(
-                           config.options.root / "addons/streamed");
+                           config.options.root / "addons/streamed/dir") &&
+                 std::filesystem::exists(config.options.root / "addons/streamed");
             if (!ok)
-                std::cerr << "prune did not remove extracted directory: "
+                std::cerr << "prune did not clean extracted contents while "
+                             "preserving the shared root: "
                           << prune_error << '\n';
         }
     }

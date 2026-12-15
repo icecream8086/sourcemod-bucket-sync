@@ -31,7 +31,9 @@
 
 ## 为什么不是“配置里有就永远下载”
 
-- 重复 enabled source key 报错；重复 dest 只允许“多个归档共享目录”，文件目标仍拒绝；
+- 重复 enabled source key 报错；重复 dest 只允许**目录目标**共享（多个归档目录、
+  未解析的 URL 目录，或两者混用），具体文件目标仍拒绝；URL 解析出的实际
+  `(target, key)` 冲突由 JobBuilder 在下载前拒绝；
 - disabled 历史条目不再阻塞整份配置；
 - 没有 `sha256` 的条目也能靠 state 清单幂等跳过；
 - URL 条目的 state key 是**稳定源身份**（Steam publishedfileid / gamemaps id），

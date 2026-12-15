@@ -21,12 +21,14 @@ bug that removed a shared `left4dead2/addons/` destination.
 | location | operation | guard | coverage |
 |---|---|---|---|
 | `downloader.cpp: RemoveExtractionStaging` | `remove_all(staging)` | `staging = target.parent/(name + ".extract.tmp")`; empty staging ignored; `remove_all` does not follow a symlink staging | `CleanOnlyRemovesStagingAndMerge`, `CleanDoesNotFollowStagingSymlink` |
+| `downloader.cpp: CleanupPartialFiles` staging collisions | `remove_all(staging/merge/group.tmp)` | refuses a staging path that is another configured target | `CleanDoesNotDeleteAnotherEntryTarget` |
+| `maintenance.cpp: CleanupPartialFiles` orphan archive | cache `remove_all` + manifest/state erase | cache identity (`state_key` + size + identity; old object metas fall back to label) must match; cache deleted before its index; mismatch/failure retains index; group cache is split per member | `CleanReclaimsOrphanAfterCacheFirst`, `CleanRetainsIndexOnCacheIdentityMismatch`, `CleanReclaimsGroupMemberCacheWithoutSibling`, `CleanRecheckRetainsReaddedSource` |
 | `downloader.cpp: PublishExtracted` | `remove_all(merge)`, `remove_all(staging)` | merge/staging are sibling temp names derived from the validated target; only those exact paths | archive tests (staging/merge/atomic publish) |
-| `downloader.cpp: PruneDownloadedFiles` archive | `remove_all(target)` | only for a dedicated target (`extract_into_subdir=true` or `target.filename()==archive-stem`); never a shared `addons/`/`cfg/` | `SubdirModePrunesOnlyItsOwnDirectory` |
-| `downloader.cpp: PruneDownloadedFiles` managed archive | per-file `remove()` | only manifest files recorded from staging; each path re-checked under target; unmanaged records refused | `ManagedManifestPreservesSharedDestination`, `ManagedManifestRejectsPathTraversal`, `UnmanagedManifestRefusesSharedDestination` |
+| `maintenance.cpp: PruneDownloadedFiles` archive | per-object `remove()` + owned-empty-dir removal | only managed manifest objects; no `remove_all(target)` at all; no basename heuristic | `ArchiveNamedLikeSharedRootDoesNotWipeIt`, `DedicatedTargetPrunePreservesForeignVpk` |
+| `maintenance.cpp: PruneDownloadedFiles` managed archive | per-object `remove()` + owned-empty-dir removal | only objects in the committed archive manifest; no `remove_all`; generation marker, target identity and per-object hash mismatch refuse | `ManagedManifestPreservesSharedDestination`, `DedicatedTargetPrunePreservesForeignVpk`, `PruneRefusesTargetGenerationMismatch`, `PruneRefusesManifestObjectChangedAfterPublish` |
 | `downloader.cpp: PruneDownloadedFiles` file | `remove(target)` | target is a validated dest path | `FilePruneRemovesOnlyTheConfiguredFile` |
 | `downloader.cpp: PruneDownloadedFiles` remote collection | per-file `remove()` | only state entries whose key is a remote URL and whose path is under target | `RemotePruneRemovesOnlyRecordedParts` |
-| `downloader.cpp: RemoveEmptyDirs` | `remove(dir)` | only empty directories below target | managed shared-destination test |
+| `downloader.cpp: RemoveEmptyDirs` | `remove(dir)` | only empty directories below target; the target root itself is never removed | `SharedTargetRootSurvivesEmptyPrune` |
 | `downloader.cpp: DownloadFile` | sidecar `remove()`; `rename(part,target)` | sidecars derive from target; target validated | downloader tests |
 | `state_store.cpp: Save` | `rename(temp,path)` | temp is `path + ".tmp"`; no recursive delete | state tests |
 | `extension.cpp: ResetConf` | writes config/map templates | does not touch addons/cfg contents | config tests / manual |
@@ -61,11 +63,8 @@ Full 32-bit ctest: 18/18.
 
 ## Residual risks
 
-- A user who names a shared directory as a **dedicated** archive dest with
-  `extract_into_subdir=true` can still get that directory removed by prune;
-  that is explicit configuration, not implicit ownership.
-- Third-party Python scripts and external plugin content are outside the C++
-  ownership model; they are not restored by this repository.
+- A shared directory named like an archive stem is not treated as owned;
+  prune requires a managed object manifest and never calls `remove_all`.
 - Symlink/hardlink attacks inside an archive are rejected by the extractor;
   the filesystem tests cover staging symlink handling, not every platform's
-  `remove_all` implementation.
+  canonical-path behavior.

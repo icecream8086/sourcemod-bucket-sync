@@ -1,4 +1,5 @@
 #include "bucket_sync/downloader.h"
+#include "bucket_sync/archive_manifest.h"
 #include "bucket_sync/download/archive_downloader.h"
 #include "bucket_sync/download/archive_sink.h"
 #include "bucket_sync/download/file_downloader.h"
@@ -48,11 +49,6 @@ namespace bucket_sync
 {
 namespace
 {
-
-std::string PathString(const std::filesystem::path &path)
-{
-    return path.string();
-}
 
 // Forced runs retry retryable errors indefinitely. Backend errors are plain
 // strings (OpenDAL/curl), so classify the obvious permanent failures by text;
@@ -123,376 +119,7 @@ private:
     std::optional<std::uint64_t> size_;
 };
 
-// Resume sidecars that the chunked pipeline may leave next to a target.
-std::array<std::filesystem::path, 4>
-PartialSidecars(const std::filesystem::path &target)
-{
-    const std::filesystem::path part =
-        std::filesystem::path(target.string() + ".part");
-    return {part, std::filesystem::path(part.string() + ".bitmap"),
-            std::filesystem::path(part.string() + ".sha256"),
-            std::filesystem::path(part.string() + ".durable")};
-}
-
-// Remote parts are recorded with their URL as the state identity.
-bool IsRemotePartKey(std::string_view key)
-{
-    return key.rfind("http://", 0) == 0 || key.rfind("https://", 0) == 0;
-}
-
-// Removes one file; returns 1 when something was removed. A missing file is
-// fine, a real error is reported through `error`.
-std::size_t RemoveSidecar(const std::filesystem::path &path, std::string &error)
-{
-    std::error_code ec;
-    if (std::filesystem::remove(path, ec))
-        return 1;
-    if (ec)
-        error = "cannot remove " + path.string() + ": " + ec.message();
-    return 0;
-}
-
-// Removes an extraction staging directory plus its `<staging>.part` archive
-// temp file; returns the number of removed entries.
-std::size_t RemoveExtractionStaging(const std::filesystem::path &staging,
-                                    std::string &error)
-{
-    if (staging.empty())
-        return 0;
-    std::error_code ec;
-    std::size_t removed =
-        static_cast<std::size_t>(std::filesystem::remove_all(staging, ec));
-    std::string message;
-    if (ec)
-        message = "cannot remove " + PathString(staging) + ": " + ec.message();
-    std::string sidecar_error;
-    removed += RemoveSidecar(std::filesystem::path(staging.string() + ".part"),
-                             sidecar_error);
-    removed += RemoveSidecar(
-        std::filesystem::path(staging.string() + ".part.meta"), sidecar_error);
-    if (message.empty())
-        message = std::move(sidecar_error);
-    error = std::move(message);
-    return removed;
-}
-
-// Lexical containment check (no filesystem access): true when `path` is
-// `root` itself or lies below it. An empty/"." root accepts everything.
-bool IsUnderRoot(const std::filesystem::path &root,
-                 const std::filesystem::path &path)
-{
-    const std::string root_norm = root.lexically_normal().string();
-    if (root_norm.empty() || root_norm == ".")
-        return true;
-    const std::string path_norm = path.lexically_normal().string();
-    if (path_norm == root_norm || root_norm == "/")
-        return path_norm == root_norm || path_norm.rfind(root_norm, 0) == 0;
-    return path_norm.size() > root_norm.size() &&
-           path_norm.compare(0, root_norm.size(), root_norm) == 0 &&
-           path_norm[root_norm.size()] == '/';
-}
-
-
-
-// Sleep in small slices so a cancel/stop request is observed quickly even
-// when the configured retry backoff is tens of seconds.
 } // namespace
-
-std::size_t CleanupPartialFiles(const SyncConfig &config, std::string &error)
-{
-    std::string cleanup_error;
-    std::size_t removed = 0;
-    const std::filesystem::path &root = config.options.root;
-    TargetPolicy targets(config);
-
-    // Remote collection parts are committed independently, so the entries
-    // alone cannot name their sidecars. The state manifest records every part
-    // with its URL as identity; use those destinations to find the leftovers.
-    StateStore state(config.options.state_path);
-    std::vector<std::string> remote_targets;
-    if (state.HasPath())
-    {
-        std::string state_cleanup_error;
-        if (state.Load(state_cleanup_error))
-        {
-            for (const auto &[dest, record] : state.Entries())
-            {
-                if (IsRemotePartKey(record.key))
-                    remote_targets.push_back(dest);
-            }
-        }
-        else
-        {
-            cleanup_error = "cannot read state manifest: " + state_cleanup_error;
-        }
-    }
-
-    for (const SyncEntry &entry : config.files)
-    {
-        const std::filesystem::path target = targets.target(entry);
-        if (entry.destination.kind == DestinationKind::File)
-        {
-            // File destinations own the sidecars next to the target file.
-            for (const auto &path : PartialSidecars(target))
-                removed += RemoveSidecar(path, cleanup_error);
-            continue;
-        }
-
-        // Directory destinations own their extraction staging directory; the
-        // files inside the destination are never touched by clean.
-        removed += RemoveExtractionStaging(TargetPolicy::staging_for(target), cleanup_error);
-        removed += RemoveExtractionStaging(TargetPolicy::merge_for(target), cleanup_error);
-        removed += RemoveExtractionStaging(
-            std::filesystem::path(target.string() + ".group.tmp"), cleanup_error);
-    }
-
-    // Only clean sidecars that belong to a configured directory destination;
-    // a stale manifest must not reach outside the sync map.
-    std::vector<std::filesystem::path> collections;
-    for (const SyncEntry &entry : config.files)
-    {
-        if (entry.destination.kind == DestinationKind::Directory)
-            collections.push_back(root / entry.destination.path);
-    }
-    for (const std::string &dest : remote_targets)
-    {
-        const std::filesystem::path target = root / std::filesystem::path(dest);
-        const bool in_collection =
-            std::any_of(collections.begin(), collections.end(),
-                        [&](const std::filesystem::path &dir) {
-                            return IsUnderRoot(dir, target);
-                        });
-        if (!in_collection)
-            continue;
-        for (const auto &path : PartialSidecars(target))
-            removed += RemoveSidecar(path, cleanup_error);
-    }
-    if (!cleanup_error.empty())
-        error = std::move(cleanup_error);
-    return removed;
-}
-
-// Removes directories below target that became empty. The target itself is
-// only removed if it is empty too; unrelated files keep their parents.
-void RemoveEmptyDirs(const std::filesystem::path &target)
-{
-    std::error_code ec;
-    if (!std::filesystem::is_directory(target, ec))
-        return;
-    std::vector<std::filesystem::path> dirs;
-    std::filesystem::recursive_directory_iterator it(
-        target, std::filesystem::directory_options::skip_permission_denied, ec);
-    const std::filesystem::recursive_directory_iterator end;
-    for (; it != end; it.increment(ec))
-    {
-        if (ec)
-            return;
-        if (it->is_directory(ec))
-            dirs.push_back(it->path());
-    }
-    std::sort(dirs.begin(), dirs.end(),
-              [](const std::filesystem::path &a,
-                 const std::filesystem::path &b) {
-                  return a.string().size() > b.string().size();
-              });
-    for (const auto &dir : dirs)
-    {
-        ec.clear();
-        std::filesystem::remove(dir, ec);
-    }
-    ec.clear();
-    std::filesystem::remove(target, ec);
-}
-
-std::size_t PruneDownloadedFiles(const SyncConfig &config, std::string &error)
-{
-    std::string prune_error;
-    std::size_t removed = 0;
-    const std::filesystem::path &root = config.options.root;
-    TargetPolicy targets(config);
-
-    StateStore state(config.options.state_path);
-    bool state_loaded = false;
-    bool state_changed = false;
-    if (state.HasPath())
-    {
-        std::string state_prune_error;
-        if (state.Load(state_prune_error))
-            state_loaded = true;
-        else
-            prune_error = "cannot read state manifest: " + state_prune_error;
-    }
-
-    for (const SyncEntry &entry : config.files)
-    {
-        const std::filesystem::path target = targets.target(entry);
-        if (entry.destination.kind == DestinationKind::File)
-        {
-            std::error_code ec;
-            if (std::filesystem::remove(target, ec))
-                ++removed;
-            else if (ec)
-                prune_error = "cannot remove " + target.string() + ": " + ec.message();
-            continue;
-        }
-
-        if (entry.extract != ExtractMode::None)
-        {
-            const std::filesystem::path relative =
-                target.lexically_relative(root);
-            const std::string dest_key =
-                (!relative.empty() && relative.begin()->string() != "..")
-                    ? relative.lexically_normal().string()
-                    : target.lexically_normal().string();
-
-            const StateStore::ArchiveEntries *records =
-                state_loaded ? state.FindArchives(dest_key) : nullptr;
-            const bool dedicated = targets.dedicated_archive(entry);
-
-            if (records != nullptr && !records->empty())
-            {
-                // Remove only files owned by this entry's key. A remote
-                // collection may own several part keys under one target, so a
-                // non-object entry removes all of them.
-                std::vector<std::string> keys;
-                if (const auto *object =
-                        std::get_if<ObjectKey>(&entry.source))
-                {
-                    keys.push_back(object->value);
-                }
-                else
-                {
-                    for (const auto &[key, record] : *records)
-                        keys.push_back(key);
-                }
-
-                bool failed = false;
-                bool any_managed = false;
-                for (const std::string &key : keys)
-                {
-                    const auto found = records->find(key);
-                    if (found == records->end() || !found->second.managed_files)
-                        continue;
-                    any_managed = true;
-                    for (const auto &[name, file] : found->second.files)
-                    {
-                        const std::filesystem::path path = target / name;
-                        if (!IsUnderRoot(target, path))
-                        {
-                            prune_error = "refusing archive prune path outside target: " +
-                                    path.string();
-                            failed = true;
-                            continue;
-                        }
-                        std::error_code ec;
-                        if (std::filesystem::is_regular_file(path, ec))
-                        {
-                            if (std::filesystem::remove(path, ec))
-                                ++removed;
-                            else if (ec)
-                            {
-                                prune_error = "cannot remove " + path.string() + ": " +
-                                        ec.message();
-                                failed = true;
-                            }
-                        }
-                        else if (ec)
-                        {
-                            prune_error = "cannot inspect " + path.string() + ": " +
-                                    ec.message();
-                            failed = true;
-                        }
-                    }
-                }
-                RemoveEmptyDirs(target);
-                if (any_managed && !failed)
-                {
-                    if (const auto *object =
-                            std::get_if<ObjectKey>(&entry.source))
-                    {
-                        state.EraseArchive(dest_key, object->value);
-                    }
-                    else
-                    {
-                        state.EraseArchives(dest_key);
-                    }
-                    state_changed = true;
-                }
-                if (any_managed)
-                    continue;
-            }
-
-            if (!dedicated)
-            {
-                prune_error = "refusing to prune shared archive dest " +
-                        target.string() +
-                        " without a managed manifest; use extract_into_subdir "
-                        "or a dedicated dest";
-                continue;
-            }
-
-            std::error_code ec;
-            removed += std::filesystem::remove_all(target, ec);
-            if (ec)
-            {
-                prune_error = "cannot remove " + target.string() + ": " + ec.message();
-            }
-            else if (state_loaded)
-            {
-                state.EraseArchives(dest_key);
-                state_changed = true;
-            }
-            continue;
-        }
-
-        // Remote collection: the directory may be shared with other addons, so
-        // only files recorded in the manifest are ours to delete. Without a
-        // manifest there is no proof of ownership and nothing is removed.
-        if (!state_loaded)
-            continue;
-        std::vector<std::string> owned;
-        for (const auto &[dest, record] : state.Entries())
-        {
-            if (!IsRemotePartKey(record.key))
-                continue;
-            const std::filesystem::path path = root / std::filesystem::path(dest);
-            if (!IsUnderRoot(target, path))
-                continue;
-            std::error_code ec;
-            bool removed_ok = true;
-            if (std::filesystem::is_regular_file(path, ec))
-            {
-                if (std::filesystem::remove(path, ec))
-                    ++removed;
-                else if (ec)
-                {
-                    prune_error = "cannot remove " + path.string() + ": " +
-                            ec.message();
-                    removed_ok = false;
-                }
-            }
-            // Keep the manifest record if the file could not be removed, so a
-            // later prune can retry instead of orphaning it.
-            if (removed_ok)
-                owned.push_back(dest);
-        }
-        for (const std::string &dest : owned)
-        {
-            state.Erase(dest);
-            state_changed = true;
-        }
-    }
-
-    if (state_changed)
-    {
-        std::string state_prune_error;
-        if (!state.Save(state_prune_error))
-            prune_error = "cannot save state manifest: " + state_prune_error;
-    }
-    if (!prune_error.empty())
-        error = std::move(prune_error);
-    return removed;
-}
 
 ChunkedDownloader::ChunkedDownloader(StorageBackend &backend, const SyncConfig &config,
                                      ProgressTracker &progress,
@@ -844,7 +471,49 @@ bool ChunkedDownloader::DownloadArchiveGroup(
         progress_.FileFinished();
     }
 
+    StateStore::ArchiveEntries manifest_entries;
+    for (const auto &item : staged)
+    {
+        if (!item.manifest_ready)
+        {
+            cleanup();
+            error = "archive manifest failed for key=" + item.state_key;
+            return false;
+        }
+        manifest_entries.emplace(
+            item.state_key,
+            MakeArchiveManifestEntry(item.state_key, item.size,
+                                     item.identity, item.files));
+    }
+
+    const std::string generation =
+        AssignArchiveGeneration(manifest_entries);
+    if (!staged.empty() &&
+        !WriteArchiveGenerationMarker(staged.front().staging, generation,
+                                      error))
+    {
+        cleanup();
+        return false;
+    }
+
+    ArchiveManifestStore manifests(
+        ArchiveManifestDirectory(config_.options.state_path));
+    std::filesystem::path manifest_temp;
+    if (!manifests.WriteTemp(target, manifest_entries, manifest_temp, error))
+    {
+        cleanup();
+        return false;
+    }
+
     if (!PublishMergedTree(target, overlays, error))
+    {
+        std::error_code ignored;
+        std::filesystem::remove(manifest_temp, ignored);
+        cleanup();
+        return false;
+    }
+
+    if (!manifests.Commit(manifest_temp, target, error))
     {
         cleanup();
         return false;
@@ -854,17 +523,9 @@ bool ChunkedDownloader::DownloadArchiveGroup(
     {
         for (const auto &item : staged)
         {
-            if (!item.manifest_ready)
-            {
-                Log("archive manifest skipped for key=" + item.state_key);
-                continue;
-            }
-            StateStore::ArchiveEntry record;
-            record.key = item.state_key;
-            record.size = item.size;
-            record.identity = item.identity;
-            record.files = item.files;
-            record.managed_files = true;
+            auto record = MakeArchiveManifestEntry(
+                item.state_key, item.size, item.identity, item.files);
+            record.target_generation = generation;
             state_.UpdateArchive(targets_.state_key(target), item.state_key,
                                  std::move(record));
         }
