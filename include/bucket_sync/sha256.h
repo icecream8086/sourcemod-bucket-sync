@@ -2,7 +2,7 @@
 
 #include <array>
 #include <cstddef>
-#include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
 
@@ -13,6 +13,11 @@ class Sha256
 {
 public:
     Sha256();
+    ~Sha256();
+    Sha256(const Sha256 &other);
+    Sha256 &operator=(const Sha256 &other);
+    Sha256(Sha256 &&other) noexcept;
+    Sha256 &operator=(Sha256 &&other) noexcept;
 
     void Update(std::span<const std::byte> data);
     [[nodiscard]] std::array<std::byte, 32> Final();
@@ -21,18 +26,9 @@ public:
     [[nodiscard]] static std::string Hex(std::span<const std::byte> digest);
     [[nodiscard]] static std::string FileHex(const std::string &path, std::string &error);
 
-    // ISA dispatch controls (tests and forced-scalar debugging).
-    [[nodiscard]] static bool ShaNiSupported();
-    [[nodiscard]] static bool ShaNiAvailable();
-    static void ForceScalar(bool force);
-
 private:
-    void Transform(std::span<const std::byte> block);
-
-    std::array<std::uint32_t, 8> state_{};
-    std::array<std::uint8_t, 64> buffer_{};
-    std::uint64_t total_bytes_ = 0;
-    std::size_t buffer_size_ = 0;
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
 };
 
 } // namespace bucket_sync

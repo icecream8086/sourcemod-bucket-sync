@@ -40,7 +40,8 @@ public:
     ChunkedDownloader(StorageBackend &backend, const SyncConfig &config,
                       ProgressTracker &progress, const CancellationToken &token,
                       LogFn logger = {}, bool unlimited_retry = false,
-                      RemoteResolver *resolver = nullptr);
+                      RemoteResolver *resolver = nullptr,
+                      OwnershipRepository ownership = {});
 
     ChunkedDownloader(const ChunkedDownloader &) = delete;
     ChunkedDownloader &operator=(const ChunkedDownloader &) = delete;

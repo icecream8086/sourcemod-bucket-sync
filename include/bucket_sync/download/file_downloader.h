@@ -17,6 +17,8 @@
 namespace bucket_sync
 {
 
+class OwnershipRepository;
+
 // Parallel chunk downloader for normal files. It owns the .part/digest/durable
 // layout but not planning, resolution, archive extraction or publication.
 class FileDownloader
@@ -30,6 +32,7 @@ public:
     {
         const SyncOptions &options;
         StateStore &state;
+        OwnershipRepository *ownership = nullptr;
         const TargetPolicy &targets;
         ProgressTracker &progress;
         const CancellationToken &token;

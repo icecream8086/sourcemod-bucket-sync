@@ -19,13 +19,8 @@
 #include "bucket_sync/sha256.h"
 
 #include <array>
-#include <cerrno>
 #include <cctype>
 #include <cstring>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <sys/syscall.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -125,10 +120,13 @@ ChunkedDownloader::ChunkedDownloader(StorageBackend &backend, const SyncConfig &
                                      ProgressTracker &progress,
                                      const CancellationToken &token, LogFn logger,
                                      bool unlimited_retry,
-                                     RemoteResolver *resolver)
+                                     RemoteResolver *resolver,
+                                     OwnershipRepository ownership)
     : backend_(backend), config_(config), targets_(config),
-      ownership_(config.options.state_path),
-      state_(config.options.state_path),
+      ownership_(ownership.HasPath()
+                     ? std::move(ownership)
+                     : OwnershipRepository(config.options.state_path)),
+      state_(ownership_.StatePath()),
       progress_(progress), token_(token), logger_(std::move(logger)),
       unlimited_retry_(unlimited_retry), resolver_(resolver)
 {
@@ -368,6 +366,7 @@ bool ChunkedDownloader::DownloadWork(const DownloadJob &item, std::uint64_t inde
         ArchiveDownloader::Context archive_context{
             .options = config_.options,
             .state = state_,
+            .ownership = &ownership_,
             .targets = targets_,
             .progress = progress_,
             .token = token_,
@@ -390,6 +389,7 @@ bool ChunkedDownloader::DownloadWork(const DownloadJob &item, std::uint64_t inde
     FileDownloader::Context context{
         .options = config_.options,
         .state = state_,
+        .ownership = &ownership_,
         .targets = targets_,
         .progress = progress_,
         .token = token_,
@@ -433,6 +433,7 @@ bool ChunkedDownloader::DownloadArchiveGroup(
     ArchiveDownloader::Context archive_context{
         .options = config_.options,
         .state = state_,
+        .ownership = &ownership_,
         .targets = targets_,
         .progress = progress_,
         .token = token_,

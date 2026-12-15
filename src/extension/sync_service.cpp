@@ -1,9 +1,6 @@
 #include "bucket_sync/extension/sync_service.h"
 
-#include "bucket_sync/backend.h"
 #include "bucket_sync/downloader.h"
-#include "bucket_sync/http.h"
-#include "bucket_sync/remote.h"
 
 #include <algorithm>
 #include <chrono>
@@ -99,7 +96,7 @@ void SyncApplicationService::RunSync(const CancellationToken &token,
 {
     const auto backend_start = std::chrono::steady_clock::now();
     std::string backend_error;
-    auto backend = CreateBackend(config.storage, backend_error);
+    auto backend = dependencies_.make_backend(config.storage, backend_error);
     const auto backend_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - backend_start);
@@ -114,11 +111,12 @@ void SyncApplicationService::RunSync(const CancellationToken &token,
                       std::to_string(backend_ms.count()));
 
     std::string http_error;
-    std::unique_ptr<HttpTransport> http = MakeCurlHttpTransport(http_error);
+    std::unique_ptr<HttpTransport> http =
+        dependencies_.make_http(http_error);
     std::unique_ptr<RemoteResolver> resolver;
     if (http)
     {
-        resolver = MakeRemoteResolver(
+        resolver = dependencies_.make_resolver(
             *http, config.remote,
             [this](std::string_view message) { diagnostics_.Info(message); });
         const char *details_api = "legacy";
@@ -146,10 +144,12 @@ void SyncApplicationService::RunSync(const CancellationToken &token,
         diagnostics_.Info("remote sources disabled: " + http_error);
     }
 
+    OwnershipRepository ownership =
+        dependencies_.make_ownership(config.options.state_path);
     ChunkedDownloader downloader(
         *backend, config, progress_, token,
         [this](std::string_view message) { diagnostics_.Info(message); },
-        forced, resolver.get());
+        forced, resolver.get(), std::move(ownership));
     const Result<void> download_result = downloader.Run();
     if (!download_result)
     {

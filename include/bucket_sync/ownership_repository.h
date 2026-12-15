@@ -16,6 +16,7 @@ namespace bucket_sync
 class OwnershipRepository
 {
 public:
+    OwnershipRepository() = default;
     explicit OwnershipRepository(std::filesystem::path state_path)
         : state_path_(std::move(state_path))
     {

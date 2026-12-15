@@ -1,11 +1,6 @@
 #include "bucket_sync/fsync.h"
 
-#include "bucket_sync/unique_fd.h"
-
-#include <cerrno>
-#include <cstring>
-#include <fcntl.h>
-#include <unistd.h>
+#include "bucket_sync/platform/file_io.h"
 
 namespace bucket_sync
 {
@@ -18,21 +13,28 @@ std::filesystem::path ParentOrDot(const std::filesystem::path &path)
     return parent.empty() ? std::filesystem::path(".") : parent;
 }
 
+std::string ErrorText(const Error &error)
+{
+    return error.Format();
+}
+
 } // namespace
 
 bool FsyncFile(const std::filesystem::path &path, std::string &error)
 {
-    UniqueFd fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC));
-    if (!fd)
+    Result<platform::FileHandle> file =
+        platform::OpenFile(path, platform::FileOpenMode::ReadOnly);
+    if (!file)
     {
         error = "cannot open for fsync: " + path.string() + ": " +
-                std::strerror(errno);
+                ErrorText(file.error());
         return false;
     }
-    if (::fsync(fd.Get()) != 0)
+    Result<void> synced = platform::SyncFile(*file);
+    if (!synced)
     {
         error = "fsync failed: " + path.string() + ": " +
-                std::strerror(errno);
+                ErrorText(synced.error());
         return false;
     }
     return true;
@@ -41,17 +43,11 @@ bool FsyncFile(const std::filesystem::path &path, std::string &error)
 bool FsyncDirectory(const std::filesystem::path &path, std::string &error)
 {
     const std::filesystem::path parent = ParentOrDot(path);
-    UniqueFd fd(::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-    if (!fd)
-    {
-        error = "cannot open directory for fsync: " + parent.string() + ": " +
-                std::strerror(errno);
-        return false;
-    }
-    if (::fsync(fd.Get()) != 0)
+    Result<void> synced = platform::SyncDirectory(parent);
+    if (!synced)
     {
         error = "directory fsync failed: " + parent.string() + ": " +
-                std::strerror(errno);
+                ErrorText(synced.error());
         return false;
     }
     return true;
@@ -65,23 +61,6 @@ bool FsyncTree(const std::filesystem::path &root, std::string &error)
         error = "fsync tree root is not a directory: " + root.string();
         return false;
     }
-
-    auto sync_one = [&](const std::filesystem::path &dir) {
-        UniqueFd fd(::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-        if (!fd)
-        {
-            error = "cannot open directory for fsync: " + dir.string() + ": " +
-                    std::strerror(errno);
-            return false;
-        }
-        if (::fsync(fd.Get()) != 0)
-        {
-            error = "directory fsync failed: " + dir.string() + ": " +
-                    std::strerror(errno);
-            return false;
-        }
-        return true;
-    };
 
     // fsync children first, then the root; every directory entry in the new
     // tree must be durable before rename/exchange makes the root visible.
@@ -109,8 +88,13 @@ bool FsyncTree(const std::filesystem::path &root, std::string &error)
         }
         else if (it->is_directory(ec))
         {
-            if (!sync_one(it->path()))
+            Result<void> synced = platform::SyncDirectory(it->path());
+            if (!synced)
+            {
+                error = "directory fsync failed: " + it->path().string() +
+                        ": " + ErrorText(synced.error());
                 return false;
+            }
         }
         if (ec)
         {
@@ -118,7 +102,14 @@ bool FsyncTree(const std::filesystem::path &root, std::string &error)
             return false;
         }
     }
-    return sync_one(root);
+    Result<void> synced = platform::SyncDirectory(root);
+    if (!synced)
+    {
+        error = "directory fsync failed: " + root.string() + ": " +
+                ErrorText(synced.error());
+        return false;
+    }
+    return true;
 }
 
 } // namespace bucket_sync

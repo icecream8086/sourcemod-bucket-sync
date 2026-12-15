@@ -1,12 +1,8 @@
 #include "bucket_sync/download/resume_store.h"
 
-#include <algorithm>
-#include <cerrno>
-#include <cstring>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
+#include "bucket_sync/platform/file_io.h"
 
+#include <algorithm>
 #include <span>
 
 namespace bucket_sync
@@ -31,64 +27,54 @@ std::uint64_t ReadLe64(std::span<const std::byte, 8> in)
     return value;
 }
 
-bool ReadAt(int fd, std::span<std::byte> bytes, std::uint64_t offset)
+bool ReadAt(const UniqueFd &fd, std::span<std::byte> bytes,
+            std::uint64_t offset)
 {
     std::size_t done = 0;
     while (done < bytes.size())
     {
         const auto chunk = bytes.subspan(done);
-        const ssize_t n = ::pread(fd, chunk.data(), chunk.size(),
-                                  static_cast<off_t>(offset + done));
-        if (n < 0 && errno == EINTR)
-            continue;
-        if (n <= 0)
+        const auto read =
+            platform::ReadAt(fd, offset + done, chunk);
+        if (!read || *read == 0)
             return false;
-        done += static_cast<std::size_t>(n);
+        done += *read;
     }
     return true;
 }
 
-bool WriteAt(int fd, std::span<const std::byte> bytes, std::uint64_t offset)
+bool WriteAt(const UniqueFd &fd, std::span<const std::byte> bytes,
+             std::uint64_t offset)
 {
-    std::size_t done = 0;
-    while (done < bytes.size())
-    {
-        const auto chunk = bytes.subspan(done);
-        const ssize_t n = ::pwrite(fd, chunk.data(), chunk.size(),
-                                   static_cast<off_t>(offset + done));
-        if (n < 0 && errno == EINTR)
-            continue;
-        if (n <= 0)
-            return false;
-        done += static_cast<std::size_t>(n);
-    }
-    return true;
+    return platform::WriteAt(fd, offset, bytes).has_value();
 }
 
 bool DigestStore::Open(const std::string &path, std::uint64_t chunk_size,
                        std::uint64_t chunks, std::vector<ChunkDigest> &slots,
                        std::string &error, bool &fresh)
 {
-    fd_ = UniqueFd(::open(path.c_str(), O_CREAT | O_RDWR, 0644));
-    if (!fd_)
+    auto opened = platform::OpenFile(
+        path, platform::FileOpenMode::ReadWriteCreate);
+    if (!opened)
     {
         error = "cannot open digest sidecar: " + path;
         return false;
     }
+    fd_ = std::move(*opened);
 
-    struct stat st{};
-    if (::fstat(fd_.Get(), &st) != 0)
+    const auto file_size = platform::FileSize(fd_);
+    if (!file_size)
     {
         error = "cannot stat digest sidecar: " + path;
         return false;
     }
     const std::uint64_t wanted =
         kDigestHeaderSize + chunks * static_cast<std::uint64_t>(32);
-    bool valid = st.st_size >= static_cast<off_t>(wanted);
+    bool valid = *file_size >= wanted;
     if (valid)
     {
         std::array<std::byte, kDigestHeaderSize> header{};
-        valid = ReadAt(fd_.Get(), std::span<std::byte>(header), 0) &&
+        valid = ReadAt(fd_, std::span<std::byte>(header), 0) &&
                 std::equal(kChunkDigestMagic.begin(), kChunkDigestMagic.end(),
                            header.begin()) &&
                 ReadLe64(std::span(header).subspan<4, 8>()) == chunk_size &&
@@ -100,7 +86,7 @@ bool DigestStore::Open(const std::string &path, std::uint64_t chunk_size,
     fresh = !valid;
     if (!valid)
     {
-        if (::ftruncate(fd_.Get(), static_cast<off_t>(wanted)) != 0)
+        if (!platform::Truncate(fd_, wanted))
         {
             error = "cannot resize digest sidecar: " + path;
             return false;
@@ -110,7 +96,7 @@ bool DigestStore::Open(const std::string &path, std::uint64_t chunk_size,
                   header.begin());
         PutLe64(std::span(header).subspan<4, 8>(), chunk_size);
         PutLe64(std::span(header).subspan<12, 8>(), chunks);
-        if (!WriteAt(fd_.Get(), std::span<const std::byte>(header), 0) || !Sync(error))
+        if (!WriteAt(fd_, std::span<const std::byte>(header), 0) || !Sync(error))
         {
             error = "cannot initialize digest sidecar: " + path;
             return false;
@@ -121,7 +107,7 @@ bool DigestStore::Open(const std::string &path, std::uint64_t chunk_size,
 
     for (std::size_t i = 0; i < loaded.size(); ++i)
     {
-        if (!ReadAt(fd_.Get(), std::span<std::byte>(loaded[i]),
+        if (!ReadAt(fd_, std::span<std::byte>(loaded[i]),
                     kDigestHeaderSize + i * 32))
         {
             error = "cannot read digest record " + std::to_string(i);
@@ -140,7 +126,7 @@ bool DigestStore::Write(std::uint64_t chunk, const ChunkDigest &digest,
         error = "digest sidecar is not open";
         return false;
     }
-    if (!WriteAt(fd_.Get(), std::span<const std::byte>(digest),
+    if (!WriteAt(fd_, std::span<const std::byte>(digest),
                  kDigestHeaderSize + chunk * 32))
     {
         error = "cannot write digest record " + std::to_string(chunk);
@@ -151,7 +137,7 @@ bool DigestStore::Write(std::uint64_t chunk, const ChunkDigest &digest,
 
 bool DigestStore::Sync(std::string &error)
 {
-    if (::fsync(fd_.Get()) != 0)
+    if (!platform::SyncFile(fd_))
     {
         error = "cannot fsync digest sidecar";
         return false;
@@ -162,30 +148,31 @@ bool DigestStore::Sync(std::string &error)
 bool DurableStore::Open(const std::string &path, std::uint64_t chunks,
                         std::string &error)
 {
-    fd_ = UniqueFd(::open(path.c_str(), O_CREAT | O_RDWR, 0644));
-    if (!fd_)
+    auto opened = platform::OpenFile(
+        path, platform::FileOpenMode::ReadWriteCreate);
+    if (!opened)
     {
         error = "cannot open durable marker: " + path;
         return false;
     }
+    fd_ = std::move(*opened);
     bitmap_.assign(static_cast<std::size_t>(chunks), 0);
-    struct stat st{};
-    if (::fstat(fd_.Get(), &st) != 0)
+    const auto file_size = platform::FileSize(fd_);
+    if (!file_size)
     {
         error = "cannot stat durable marker: " + path;
         return false;
     }
-    if (st.st_size != static_cast<off_t>(chunks))
+    if (*file_size != chunks)
     {
-        if (::ftruncate(fd_.Get(), static_cast<off_t>(chunks)) != 0 ||
-            !Sync(error))
+        if (!platform::Truncate(fd_, chunks) || !Sync(error))
         {
             error = "cannot initialize durable marker: " + path;
             return false;
         }
         return true;
     }
-    if (chunks > 0 && !ReadAt(fd_.Get(), std::as_writable_bytes(std::span(bitmap_)), 0))
+    if (chunks > 0 && !ReadAt(fd_, std::as_writable_bytes(std::span(bitmap_)), 0))
     {
         error = "cannot read durable marker: " + path;
         return false;
@@ -203,7 +190,7 @@ bool DurableStore::Reset(std::string &error)
 {
     std::fill(bitmap_.begin(), bitmap_.end(), std::uint8_t{0});
     if (!bitmap_.empty() &&
-        !WriteAt(fd_.Get(), std::as_bytes(std::span(bitmap_)), 0))
+        !WriteAt(fd_, std::as_bytes(std::span(bitmap_)), 0))
     {
         error = "cannot reset durable marker";
         return false;
@@ -227,7 +214,7 @@ bool DurableStore::Clear(const std::vector<std::uint64_t> &chunks,
     if (!changed)
         return true;
     if (!bitmap_.empty() &&
-        !WriteAt(fd_.Get(), std::as_bytes(std::span(bitmap_)), 0))
+        !WriteAt(fd_, std::as_bytes(std::span(bitmap_)), 0))
     {
         error = "cannot clear durable marker";
         return false;
@@ -251,7 +238,7 @@ bool DurableStore::Mark(const std::vector<std::uint64_t> &chunks,
     if (!changed)
         return true;
     if (!bitmap_.empty() &&
-        !WriteAt(fd_.Get(), std::as_bytes(std::span(bitmap_)), 0))
+        !WriteAt(fd_, std::as_bytes(std::span(bitmap_)), 0))
     {
         error = "cannot write durable marker";
         return false;
@@ -261,7 +248,7 @@ bool DurableStore::Mark(const std::vector<std::uint64_t> &chunks,
 
 bool DurableStore::Sync(std::string &error)
 {
-    if (::fsync(fd_.Get()) != 0)
+    if (!platform::SyncFile(fd_))
     {
         error = "cannot fsync durable marker";
         return false;

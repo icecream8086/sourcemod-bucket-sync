@@ -809,24 +809,10 @@ int RunRemoteTests()
 
 int main()
 {
-    bucket_sync::Sha256::ForceScalar(true);
     if (bucket_sync::Sha256::Hex(bucket_sync::Sha256::Hash(
             std::as_bytes(std::span(std::string_view("abc"))))) !=
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
         return Fail("sha256 abc vector");
-
-    if (bucket_sync::Sha256::ShaNiSupported())
-    {
-        std::array<std::byte, 1000> data{};
-        for (std::size_t i = 0; i < data.size(); ++i)
-            data[i] = static_cast<std::byte>(i * 7 + 3);
-        const auto scalar = bucket_sync::Sha256::Hash(data);
-        bucket_sync::Sha256::ForceScalar(false);
-        const auto ni = bucket_sync::Sha256::Hash(data);
-        if (scalar != ni)
-            return Fail("sha256 scalar/NI mismatch");
-        bucket_sync::Sha256::ForceScalar(true);
-    }
 
     const auto root = std::filesystem::temp_directory_path() /
                       ("bucket_sync_dl_" + std::to_string(std::rand()));

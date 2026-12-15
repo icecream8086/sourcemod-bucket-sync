@@ -197,8 +197,10 @@ bool ArchiveDownloader::FinishArchive(
     if (!WriteArchiveGenerationMarker(staging, generation, error))
         return false;
 
-    OwnershipRepository ownership(context_.options.state_path);
-    ArchiveManifestStore manifests = ownership.Manifests();
+    ArchiveManifestStore manifests =
+        context_.ownership
+            ? context_.ownership->Manifests()
+            : OwnershipRepository(context_.options.state_path).Manifests();
     std::filesystem::path manifest_temp;
     if (!manifests.WriteTemp(target, manifest_entries, manifest_temp, error))
         return false;
@@ -217,7 +219,11 @@ bool ArchiveDownloader::FinishArchive(
     {
         context_.state.UpdateArchive(context_.targets.state_key(target),
                                      item.state_key, std::move(record));
-        Result<void> saved = ownership.SaveState(context_.state);
+        Result<void> saved =
+            context_.ownership
+                ? context_.ownership->SaveState(context_.state)
+                : OwnershipRepository(context_.options.state_path)
+                      .SaveState(context_.state);
         if (!saved)
             Log("archive state save failed: " + saved.error().Format());
     }

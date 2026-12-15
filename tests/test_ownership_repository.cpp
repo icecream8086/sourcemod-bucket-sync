@@ -90,14 +90,14 @@ int main()
     Check(missing_manifest.has_value() && missing_manifest->empty(),
           "missing archive manifest is an empty result");
 
-    bucket_sync::OwnershipRepository no_path({});
+    bucket_sync::OwnershipRepository no_path(std::filesystem::path{});
     const auto invalid = no_path.LoadState();
     Check(!invalid &&
               invalid.error().kind == bucket_sync::ErrorKind::InvalidArgument,
           "repository rejects empty state path");
 
     bucket_sync::OwnershipUnitOfWork memory_only(
-        bucket_sync::OwnershipRepository({}));
+        bucket_sync::OwnershipRepository(std::filesystem::path{}));
     Check(memory_only.Open().has_value(),
           "unit of work opens without a state path");
     memory_only.State().Update("addons/memory.vpk", "maps/memory.vpk", 3,

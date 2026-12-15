@@ -131,13 +131,53 @@ find_package(Threads REQUIRED)
 target_link_libraries(bucket_sync_async PUBLIC Threads::Threads)
 template_warnings(bucket_sync_async)
 
+find_path(BUCKET_LIBUV_INCLUDE_DIR uv.h
+    HINTS /opt/platform-deps/include)
+find_library(BUCKET_LIBUV_LIBRARY NAMES uv libuv.a
+    HINTS /opt/platform-deps/lib)
+if(BUCKET_LIBUV_INCLUDE_DIR AND BUCKET_LIBUV_LIBRARY)
+    add_library(bucket_libuv INTERFACE)
+    target_include_directories(bucket_libuv INTERFACE
+        "${BUCKET_LIBUV_INCLUDE_DIR}")
+    target_link_libraries(bucket_libuv INTERFACE
+        "${BUCKET_LIBUV_LIBRARY}" Threads::Threads)
+    set(BUCKET_LIBUV_TARGET bucket_libuv)
+else()
+    include(FetchContent)
+    set(LIBUV_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+    set(LIBUV_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(LIBUV_BUILD_BENCH OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(libuv
+        GIT_REPOSITORY https://github.com/libuv/libuv.git
+        GIT_TAG v1.49.2
+        GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(libuv)
+    set(BUCKET_LIBUV_TARGET uv_a)
+endif()
+
+add_library(bucket_sync_platform STATIC
+    src/platform/libuv/file_io.cpp
+    src/platform/libuv/dynamic_library.cpp
+    src/platform/libuv/memory_stats.cpp)
+target_include_directories(bucket_sync_platform PUBLIC include)
+target_include_directories(bucket_sync_platform SYSTEM PUBLIC
+    third_party/tl_expected/include)
+target_compile_definitions(bucket_sync_platform PUBLIC _FILE_OFFSET_BITS=64)
+target_compile_features(bucket_sync_platform PRIVATE cxx_std_20)
+target_link_libraries(bucket_sync_platform PUBLIC
+    ${BUCKET_LIBUV_TARGET} Threads::Threads)
+template_warnings(bucket_sync_platform)
+
 add_library(bucket_sync_config STATIC
     src/base/config/config.cpp
-    src/base/codec/url_codec.cpp)
+    src/base/codec/url_codec.cpp
+    third_party/ada/ada.cpp)
 target_include_directories(bucket_sync_config PUBLIC include)
 target_include_directories(bucket_sync_config SYSTEM PRIVATE
     third_party/tomlplusplus/include
     third_party/ada)
+set_source_files_properties(third_party/ada/ada.cpp
+    PROPERTIES COMPILE_OPTIONS "-Wno-error")
 target_include_directories(bucket_sync_config SYSTEM PUBLIC
     third_party/tl_expected/include)
 target_compile_definitions(bucket_sync_config PUBLIC _FILE_OFFSET_BITS=64)
@@ -145,20 +185,35 @@ target_compile_definitions(bucket_sync_config PRIVATE TOML_EXCEPTIONS=0)
 target_compile_features(bucket_sync_config PRIVATE cxx_std_20)
 template_warnings(bucket_sync_config)
 
+if(TEMPLATE_ARCH STREQUAL "32")
+    find_path(BUCKET_OPENSSL_INCLUDE_DIR openssl/evp.h
+        HINTS /opt/http-deps/include NO_DEFAULT_PATH)
+    find_library(BUCKET_OPENSSL_CRYPTO_LIBRARY NAMES crypto
+        HINTS /opt/http-deps/lib NO_DEFAULT_PATH)
+    if(NOT BUCKET_OPENSSL_INCLUDE_DIR OR NOT BUCKET_OPENSSL_CRYPTO_LIBRARY)
+        message(FATAL_ERROR
+            "32-bit OpenSSL headers/libcrypto not found under /opt/http-deps")
+    endif()
+    add_library(bucket_openssl_crypto INTERFACE)
+    target_include_directories(bucket_openssl_crypto INTERFACE
+        "${BUCKET_OPENSSL_INCLUDE_DIR}")
+    target_link_libraries(bucket_openssl_crypto INTERFACE
+        "${BUCKET_OPENSSL_CRYPTO_LIBRARY}" Threads::Threads dl)
+    set(BUCKET_CRYPTO_OPENSSL_TARGET bucket_openssl_crypto)
+else()
+    find_package(OpenSSL REQUIRED)
+    set(BUCKET_CRYPTO_OPENSSL_TARGET OpenSSL::Crypto)
+endif()
+
 add_library(bucket_sync_crypto STATIC
-    src/base/crypto/sha256.cpp
-    third_party/ada/ada.cpp
-    third_party/sha-ni/sha256_x86.cpp)
+    src/base/crypto/sha256.cpp)
 target_include_directories(bucket_sync_crypto PUBLIC include)
-target_include_directories(bucket_sync_crypto SYSTEM PRIVATE
-    third_party/sha-ni
-    third_party/ada)
 target_include_directories(bucket_sync_crypto SYSTEM PUBLIC
     third_party/tl_expected/include)
-set_source_files_properties(third_party/ada/ada.cpp
-    PROPERTIES COMPILE_OPTIONS "-Wno-error")
 target_compile_definitions(bucket_sync_crypto PUBLIC _FILE_OFFSET_BITS=64)
 target_compile_features(bucket_sync_crypto PRIVATE cxx_std_20)
+target_link_libraries(bucket_sync_crypto PUBLIC
+    ${BUCKET_CRYPTO_OPENSSL_TARGET})
 template_warnings(bucket_sync_crypto)
 
 add_library(bucket_sync_state STATIC
@@ -173,7 +228,8 @@ target_include_directories(bucket_sync_state SYSTEM PUBLIC
     third_party/tl_expected/include)
 target_compile_definitions(bucket_sync_state PUBLIC _FILE_OFFSET_BITS=64)
 target_compile_features(bucket_sync_state PRIVATE cxx_std_20)
-target_link_libraries(bucket_sync_state PUBLIC bucket_sync_crypto)
+target_link_libraries(bucket_sync_state PUBLIC bucket_sync_crypto
+    bucket_sync_platform)
 template_warnings(bucket_sync_state)
 
 add_library(bucket_sync_util STATIC
@@ -184,6 +240,7 @@ target_include_directories(bucket_sync_util SYSTEM PUBLIC
     third_party/tl_expected/include)
 target_compile_definitions(bucket_sync_util PUBLIC _FILE_OFFSET_BITS=64)
 target_compile_features(bucket_sync_util PRIVATE cxx_std_20)
+target_link_libraries(bucket_sync_util PUBLIC bucket_sync_platform)
 template_warnings(bucket_sync_util)
 
 add_library(bucket_sync_download STATIC
@@ -210,6 +267,7 @@ target_link_libraries(bucket_sync_download PUBLIC
     bucket_sync_crypto
     bucket_sync_state
     bucket_sync_util
+    bucket_sync_platform
     bucket_sync_async
     bucket_sync_remote
     dl)
@@ -271,7 +329,7 @@ target_include_directories(bucket_sync_core SYSTEM PUBLIC
     third_party/tl_expected/include)
 target_link_libraries(bucket_sync_core PUBLIC dl bucket_sync_async
     bucket_sync_config bucket_sync_crypto bucket_sync_state bucket_sync_util
-    bucket_sync_download bucket_sync_maintenance)
+    bucket_sync_download bucket_sync_maintenance bucket_sync_platform)
 target_compile_features(bucket_sync_core PRIVATE cxx_std_20)
 target_compile_definitions(bucket_sync_core PRIVATE TOML_EXCEPTIONS=0)
 template_warnings(bucket_sync_core)
@@ -528,6 +586,13 @@ if(TEMPLATE_BUILD_TESTS)
     template_warnings(bucket_sync_ownership_tests)
     add_test(NAME bucket_sync_ownership COMMAND bucket_sync_ownership_tests)
 
+    add_executable(bucket_sync_platform_tests
+        tests/test_platform_file.cpp)
+    target_link_libraries(bucket_sync_platform_tests PRIVATE
+        bucket_sync_platform)
+    template_warnings(bucket_sync_platform_tests)
+    add_test(NAME bucket_sync_platform COMMAND bucket_sync_platform_tests)
+
     add_executable(bucket_sync_status_view_tests
         tests/test_status_view.cpp
         src/extension/status_view.cpp)
@@ -606,6 +671,7 @@ if(TEMPLATE_BUILD_BENCH)
     target_link_libraries(template_bench PRIVATE template_base)
     # nanobench is vendored third-party code; keep project warnings strict.
     target_compile_options(template_bench PRIVATE -Wno-error)
+
 endif()
 
 
@@ -681,6 +747,7 @@ if(TEMPLATE_BUILD_EXTENSION)
             src/extension/diagnostics.cpp
             src/extension/config_store.cpp
             src/extension/config_service.cpp
+            src/extension/composition_root.cpp
             src/extension/maintenance.cpp
             src/extension/run_controller.cpp
             src/extension/sync_service.cpp

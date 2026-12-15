@@ -9,6 +9,7 @@
 #include "bucket_sync/progress_bar.h"
 #include "bucket_sync/extension/config_store.h"
 #include "bucket_sync/extension/config_service.h"
+#include "bucket_sync/extension/composition_root.h"
 #include "bucket_sync/extension/maintenance.h"
 #include "bucket_sync/extension/run_controller.h"
 #include "bucket_sync/extension/sync_service.h"
@@ -76,11 +77,13 @@ class BucketSyncExtension final : public SDKExtension, public IClientListener
 {
 public:
     BucketSyncExtension()
-        : config_service_(config_store_, diagnostics_),
+        : sync_dependencies_(MakeDefaultSyncDependencies()),
+          config_service_(config_store_, diagnostics_),
           status_service_(config_store_, progress_),
           sync_service_(config_service_, progress_, run_controller_,
-                        diagnostics_),
-          maintenance_(config_store_, run_controller_, diagnostics_)
+                        diagnostics_, sync_dependencies_),
+          maintenance_(config_store_, run_controller_, diagnostics_,
+                       sync_dependencies_.make_ownership)
     {
     }
 
@@ -464,6 +467,7 @@ private:
     std::filesystem::path config_path_;
     Diagnostics diagnostics_;
     ConfigStore config_store_;
+    SyncDependencies sync_dependencies_;
     ConfigService config_service_;
     PlayerGate players_;
     std::array<bool, 256> real_clients_{};

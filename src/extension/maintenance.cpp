@@ -38,8 +38,13 @@ bool MatchesDest(const SyncEntry &entry, std::string_view filter)
 
 MaintenanceService::MaintenanceService(ConfigStore &config,
                                        RunController &runs,
-                                       Diagnostics &diagnostics)
-    : config_(config), runs_(runs), diagnostics_(diagnostics)
+                                       Diagnostics &diagnostics,
+                                       SyncDependencies::OwnershipFactory
+                                           ownership_factory)
+    : config_(config),
+      runs_(runs),
+      diagnostics_(diagnostics),
+      ownership_factory_(std::move(ownership_factory))
 {
 }
 
@@ -83,7 +88,7 @@ int MaintenanceService::Clean(WorkerPool &pool, std::string filter)
             return;
         }
         OwnershipUnitOfWork ownership(
-            OwnershipRepository(config->options.state_path));
+            ownership_factory_(config->options.state_path));
         Result<void> opened = ownership.Open();
         if (!opened)
         {
@@ -128,7 +133,7 @@ int MaintenanceService::Prune(WorkerPool &pool, std::string filter)
             return;
         }
         OwnershipUnitOfWork ownership(
-            OwnershipRepository(config->options.state_path));
+            ownership_factory_(config->options.state_path));
         Result<void> opened = ownership.Open();
         if (!opened)
         {
