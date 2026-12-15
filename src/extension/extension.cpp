@@ -3,18 +3,17 @@
 #include <IPlayerHelpers.h>
 
 #include "bucket_sync/async.h"
-#include "bucket_sync/backend.h"
 #include "bucket_sync/config.h"
-#include "bucket_sync/downloader.h"
-#include "bucket_sync/http.h"
 #include "bucket_sync/player_gate.h"
 #include "bucket_sync/progress.h"
 #include "bucket_sync/progress_bar.h"
-#include "bucket_sync/remote.h"
 #include "bucket_sync/extension/config_store.h"
+#include "bucket_sync/extension/config_service.h"
 #include "bucket_sync/extension/maintenance.h"
 #include "bucket_sync/extension/run_controller.h"
+#include "bucket_sync/extension/sync_service.h"
 #include "bucket_sync/extension/status_view.h"
+#include "bucket_sync/extension/status_query_service.h"
 #include "bucket_sync/extension/diagnostics.h"
 #include "bucket_sync/runtime_paths.h"
 #ifdef BUCKET_ARCHIVE_ENABLED
@@ -71,37 +70,17 @@ std::vector<std::string> ParseKeyList(std::string_view input)
     return keys;
 }
 
-bool MatchesKey(const SyncEntry &entry, std::string_view filter)
-{
-    const std::string source = SourceName(entry.source);
-    if (source == filter)
-        return true;
-    if (const std::string *key = ObjectKeyOf(entry.source))
-    {
-        if (std::filesystem::path(*key).filename() == filter)
-            return true;
-    }
-    const std::filesystem::path &dest = entry.destination.path;
-    return dest.string() == filter || dest.filename() == filter;
-}
-
-bool MatchesAnyKey(const SyncEntry &entry, const std::vector<std::string> &filters)
-{
-    for (const auto &filter : filters)
-    {
-        if (MatchesKey(entry, filter))
-            return true;
-    }
-    return false;
-}
-
 } // namespace
 
 class BucketSyncExtension final : public SDKExtension, public IClientListener
 {
 public:
     BucketSyncExtension()
-        : maintenance_(config_store_, run_controller_, diagnostics_)
+        : config_service_(config_store_, diagnostics_),
+          status_service_(config_store_, progress_),
+          sync_service_(config_service_, progress_, run_controller_,
+                        diagnostics_),
+          maintenance_(config_store_, run_controller_, diagnostics_)
     {
     }
 
@@ -216,69 +195,19 @@ public:
             return 0;
         if (!worker_pool_)
             return -1;
-        if (!run_controller_.IsIdle())
-            return 2;
-
-        // Validate the configuration before accepting the command so a
-        // duplicate key / bad TOML is reported to the caller instead of
-        // silently turning into an async Failed state.
-        SyncConfig config;
-        if (!LoadConfigSync() || !TakeConfig(config))
-            return 3;
-        if (!filters.empty())
-        {
-            std::erase_if(config.files, [&filters](const SyncEntry &entry) {
-                return !MatchesAnyKey(entry, filters);
-            });
-            if (config.files.empty())
-            {
-                std::string joined;
-                for (const auto &filter : filters)
-                {
-                    if (!joined.empty())
-                        joined += ",";
-                    joined += filter;
-                }
-                DiagError("no map matched: " + joined);
-                return 3;
-            }
-        }
-
-        return run_controller_.Start(
-            *worker_pool_, progress_, force,
-            [this, force, config = std::move(config)](
-                CancellationToken &token) { RunSync(token, config, force); },
-            [this](std::string_view message) {
-                DiagError("worker: " + std::string(message));
-            });
+        return sync_service_.Start(*worker_pool_, force, std::move(filters));
     }
 
     void CancelCurrent()
     {
-        (void)run_controller_.Cancel(progress_);
+        sync_service_.Cancel();
     }
 
     // A real player joined a normal run: emergency brake. Forced runs are
     // deliberately exempt; only an explicit cancel stops them.
     void OnPlayerJoined()
     {
-        switch (run_controller_.OnPlayerJoined(progress_))
-        {
-        case RunController::PlayerJoin::ContinueForced:
-            LogDiag("player joined; forced sync continues");
-            break;
-        case RunController::PlayerJoin::Cancel:
-            LogDiag(
-                "player joined; cancelling sync (sync force keeps running)");
-            break;
-        case RunController::PlayerJoin::Ignored:
-            break;
-        }
-    }
-
-    void FinishRun()
-    {
-        run_controller_.Finish();
+        sync_service_.OnPlayerJoined();
     }
 
     cell_t ResetConf()
@@ -297,30 +226,17 @@ public:
     {
         if (key == nullptr)
             return -1;
-        auto config = config_store_.Snapshot();
-        if (!config)
-            return -1;
-        for (std::size_t i = 0; i < config->files.size(); ++i)
-        {
-            if (MatchesKey(config->files[i], key))
-                return static_cast<cell_t>(i);
-        }
-        return -1;
+        const auto index = config_service_.FileIndex(key);
+        return index ? static_cast<cell_t>(*index) : -1;
     }
 
     cell_t FileStatus(cell_t index, char *buffer, std::size_t maxlen)
     {
         if (buffer == nullptr || maxlen == 0)
             return 0;
-        auto config = config_store_.Snapshot();
-        if (!config)
-        {
-            std::snprintf(buffer, maxlen, "[%d] unavailable",
-                          static_cast<int>(index));
-            return 0;
-        }
-        return StatusView::RenderFileStatus(*config, static_cast<int>(index),
-                                            buffer, maxlen);
+        const FileStatusViewModel view =
+            status_service_.FileStatus(static_cast<int>(index));
+        return StatusView::RenderFileStatus(view, buffer, maxlen);
     }
 
     cell_t Prune(std::string filter = {})
@@ -339,30 +255,13 @@ public:
 
     void Status(char *buffer, std::size_t maxlen)
     {
-        const ProgressSnapshot snapshot = progress_.Snapshot();
-        const std::string key = [&]() -> std::string {
-            auto config = config_store_.Snapshot();
-            if (config && snapshot.current_file < config->files.size())
-                return SourceName(
-                    config->files[static_cast<std::size_t>(snapshot.current_file)]
-                        .source);
-            return {};
-        }();
-        StatusView::RenderStatus(snapshot, key, buffer, maxlen);
+        StatusView::RenderStatus(status_service_.Status(), buffer, maxlen);
     }
 
     void CurrentStatus(char *buffer, std::size_t maxlen)
     {
-        const ProgressSnapshot snapshot = progress_.Snapshot();
-        const std::string key = [&]() -> std::string {
-            auto config = config_store_.Snapshot();
-            if (config && snapshot.current_file < config->files.size())
-                return SourceName(
-                    config->files[static_cast<std::size_t>(snapshot.current_file)]
-                        .source);
-            return {};
-        }();
-        StatusView::RenderCurrentStatus(snapshot, key, buffer, maxlen);
+        StatusView::RenderCurrentStatus(status_service_.Status(), buffer,
+                                        maxlen);
     }
 
     int State() const
@@ -372,27 +271,12 @@ public:
 
     bool LoadConfigSync()
     {
-        ConfigError config_error;
-        if (!config_store_.Load(config_error))
-        {
-            const std::string message =
-                "config error (config=" +
-                config_store_.ConfigPath().string() + " root=" +
-                config_store_.GameRoot().string() + "): " +
-                config_error.Format();
-            DiagError(message);
-            return false;
-        }
-        return true;
+        return config_service_.Load();
     }
 
     bool TakeConfig(SyncConfig &out)
     {
-        auto config = config_store_.Snapshot();
-        if (!config)
-            return false;
-        out = *config;
-        return true;
+        return config_service_.Take(out);
     }
 
     bool PlayersPresent() const { return !players_.IsEmpty(); }
@@ -451,75 +335,6 @@ private:
         char path[PLATFORM_MAX_PATH];
         g_pSM->BuildPath(Path_SM, path, sizeof(path), "configs/bucket_sync.toml");
         config_path_ = path;
-    }
-
-    void RunSync(const CancellationToken &token, const SyncConfig &config, bool forced)
-    {
-        const auto backend_start = std::chrono::steady_clock::now();
-        std::string backend_error;
-        auto backend = CreateBackend(config.storage, backend_error);
-        const auto backend_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now() - backend_start);
-        if (!backend)
-        {
-            DiagError("backend: " + backend_error);
-            progress_.SetState(SyncState::Failed);
-            return;
-        }
-
-        LogDiag("backend init ms=" + std::to_string(backend_ms.count()));
-
-        // Remote sources are resolved in the worker; credentials stay in this
-        // config snapshot and are never exposed to the plugin.
-        std::string http_error;
-        std::unique_ptr<HttpTransport> http = MakeCurlHttpTransport(http_error);
-        std::unique_ptr<RemoteResolver> resolver;
-        if (http)
-        {
-            resolver = MakeRemoteResolver(
-                *http, config.remote,
-                [this](std::string_view message) { LogDiag(message); });
-            const char *details_api = "legacy";
-            if (config.remote.steam.details_api ==
-                SteamDetailsApi::SteamWorkshopDownloader)
-                details_api = "steamworkshopdownloader";
-            else if (config.remote.steam.details_api ==
-                     SteamDetailsApi::PublishedFileService)
-                details_api = "publishedfileservice";
-            LogDiag(std::string("remote resolver ready anonymous=") +
-                    (config.remote.anonymous ? "true" : "false") +
-                    " steam_key=" +
-                    (config.remote.steam.api_key ? "set" : "none") +
-                    " steam_fallbacks=" +
-                    std::to_string(config.remote.steam.api_fallbacks.size()) +
-                    " failover_after=" +
-                    std::to_string(config.remote.steam.failover_after) +
-                    " details_api=" + details_api +
-                    " degraded_swd=" +
-                    (config.remote.steam.degraded_swd ? "true" : "false") +
-                    " gamemaps_login=" +
-                    (config.remote.gamemaps.username ? "set" : "none"));
-        }
-        else
-        {
-            LogDiag("remote sources disabled: " + http_error);
-        }
-
-        ChunkedDownloader downloader(
-            *backend, config, progress_, token,
-            [this](std::string_view message) { LogDiag(message); }, forced,
-            resolver.get());
-        const Result<void> download_result = downloader.Run();
-        if (!download_result)
-        {
-            DiagError("sync: " + download_result.error().Format());
-            progress_.SetState(token.IsCancelled() ? SyncState::Cancelling
-                                                   : SyncState::Failed);
-        }
-        else
-        {
-            progress_.SetState(SyncState::Completed);
-        }
     }
 
 public:
@@ -649,10 +464,13 @@ private:
     std::filesystem::path config_path_;
     Diagnostics diagnostics_;
     ConfigStore config_store_;
+    ConfigService config_service_;
     PlayerGate players_;
     std::array<bool, 256> real_clients_{};
     ProgressTracker progress_;
+    StatusQueryService status_service_;
     RunController run_controller_;
+    SyncApplicationService sync_service_;
     MaintenanceService maintenance_;
     std::unique_ptr<WorkerPool> worker_pool_;
 };

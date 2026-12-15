@@ -2,6 +2,7 @@
 
 #include "bucket_sync/config.h"
 #include "bucket_sync/downloader.h"
+#include "bucket_sync/ownership_repository.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -75,8 +76,22 @@ int MaintenanceService::Clean(WorkerPool &pool, std::string filter)
             }
             return false;
         };
+        const Result<CleanPlan> plan = PlanClean(*config);
+        if (!plan)
+        {
+            diagnostics_.Error("clean plan: " + plan.error().Format());
+            return;
+        }
+        OwnershipUnitOfWork ownership(
+            OwnershipRepository(config->options.state_path));
+        Result<void> opened = ownership.Open();
+        if (!opened)
+        {
+            diagnostics_.Error("clean state: " + opened.error().Format());
+            return;
+        }
         const MaintenanceReport report =
-            CleanupPartialFilesReport(*config, still_configured);
+            ExecuteClean(*plan, ownership, still_configured);
         if (!report.Ok())
             diagnostics_.Error("clean: " + report.Summary());
         else
@@ -106,7 +121,21 @@ int MaintenanceService::Prune(WorkerPool &pool, std::string filter)
                           [&filter](const SyncEntry &entry) {
                               return !MatchesDest(entry, filter);
                           });
-        const MaintenanceReport report = PruneDownloadedFilesReport(*config);
+        const Result<PrunePlan> plan = PlanPrune(*config);
+        if (!plan)
+        {
+            diagnostics_.Error("prune plan: " + plan.error().Format());
+            return;
+        }
+        OwnershipUnitOfWork ownership(
+            OwnershipRepository(config->options.state_path));
+        Result<void> opened = ownership.Open();
+        if (!opened)
+        {
+            diagnostics_.Error("prune state: " + opened.error().Format());
+            return;
+        }
+        const MaintenanceReport report = ExecutePrune(*plan, ownership);
         if (!report.Ok())
             diagnostics_.Error("prune: " + report.Summary());
         else

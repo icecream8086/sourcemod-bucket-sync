@@ -131,21 +131,63 @@ find_package(Threads REQUIRED)
 target_link_libraries(bucket_sync_async PUBLIC Threads::Threads)
 template_warnings(bucket_sync_async)
 
-add_library(bucket_sync_core STATIC
+add_library(bucket_sync_config STATIC
     src/base/config/config.cpp
-    src/base/storage/backend.cpp
+    src/base/codec/url_codec.cpp)
+target_include_directories(bucket_sync_config PUBLIC include)
+target_include_directories(bucket_sync_config SYSTEM PRIVATE
+    third_party/tomlplusplus/include
+    third_party/ada)
+target_include_directories(bucket_sync_config SYSTEM PUBLIC
+    third_party/tl_expected/include)
+target_compile_definitions(bucket_sync_config PUBLIC _FILE_OFFSET_BITS=64)
+target_compile_definitions(bucket_sync_config PRIVATE TOML_EXCEPTIONS=0)
+target_compile_features(bucket_sync_config PRIVATE cxx_std_20)
+template_warnings(bucket_sync_config)
+
+add_library(bucket_sync_crypto STATIC
     src/base/crypto/sha256.cpp
-    src/base/vpk/vpk.cpp
+    third_party/ada/ada.cpp
+    third_party/sha-ni/sha256_x86.cpp)
+target_include_directories(bucket_sync_crypto PUBLIC include)
+target_include_directories(bucket_sync_crypto SYSTEM PRIVATE
+    third_party/sha-ni
+    third_party/ada)
+target_include_directories(bucket_sync_crypto SYSTEM PUBLIC
+    third_party/tl_expected/include)
+set_source_files_properties(third_party/ada/ada.cpp
+    PROPERTIES COMPILE_OPTIONS "-Wno-error")
+target_compile_definitions(bucket_sync_crypto PUBLIC _FILE_OFFSET_BITS=64)
+target_compile_features(bucket_sync_crypto PRIVATE cxx_std_20)
+template_warnings(bucket_sync_crypto)
+
+add_library(bucket_sync_state STATIC
     src/base/state/state_store.cpp
     src/base/state/archive_manifest.cpp
     src/base/state/ownership_repository.cpp
-    src/base/maintenance/maintenance.cpp
-    src/base/maintenance/fs_ops.cpp
-    src/base/maintenance/archive_gc.cpp
-    src/base/download/target_policy.cpp
-    src/base/codec/url_codec.cpp
+    src/base/util/fsync.cpp)
+target_include_directories(bucket_sync_state PUBLIC include)
+target_include_directories(bucket_sync_state SYSTEM PRIVATE
+    third_party/nlohmann_json/include)
+target_include_directories(bucket_sync_state SYSTEM PUBLIC
+    third_party/tl_expected/include)
+target_compile_definitions(bucket_sync_state PUBLIC _FILE_OFFSET_BITS=64)
+target_compile_features(bucket_sync_state PRIVATE cxx_std_20)
+target_link_libraries(bucket_sync_state PUBLIC bucket_sync_crypto)
+template_warnings(bucket_sync_state)
+
+add_library(bucket_sync_util STATIC
     src/base/util/memory.cpp
-    src/base/util/fsync.cpp
+    src/base/vpk/vpk.cpp)
+target_include_directories(bucket_sync_util PUBLIC include)
+target_include_directories(bucket_sync_util SYSTEM PUBLIC
+    third_party/tl_expected/include)
+target_compile_definitions(bucket_sync_util PUBLIC _FILE_OFFSET_BITS=64)
+target_compile_features(bucket_sync_util PRIVATE cxx_std_20)
+template_warnings(bucket_sync_util)
+
+add_library(bucket_sync_download STATIC
+    src/base/download/target_policy.cpp
     src/base/download/downloader.cpp
     src/base/download/archive_sink.cpp
     src/base/download/archive_downloader.cpp
@@ -155,14 +197,42 @@ add_library(bucket_sync_core STATIC
     src/base/download/publisher.cpp
     src/base/download/resume_store.cpp
     src/base/download/retry.cpp
-    src/base/download/sequential.cpp
-    third_party/ada/ada.cpp
-    third_party/sha-ni/sha256_x86.cpp)
-target_include_directories(bucket_sync_core SYSTEM PRIVATE
-    third_party/sha-ni
-    third_party/ada)
-set_source_files_properties(third_party/ada/ada.cpp
-    PROPERTIES COMPILE_OPTIONS "-Wno-error")
+    src/base/download/sequential.cpp)
+target_include_directories(bucket_sync_download PUBLIC include)
+target_include_directories(bucket_sync_download SYSTEM PRIVATE
+    third_party/nlohmann_json/include)
+target_include_directories(bucket_sync_download SYSTEM PUBLIC
+    third_party/tl_expected/include)
+target_compile_definitions(bucket_sync_download PUBLIC _FILE_OFFSET_BITS=64)
+target_compile_features(bucket_sync_download PRIVATE cxx_std_20)
+target_link_libraries(bucket_sync_download PUBLIC
+    bucket_sync_config
+    bucket_sync_crypto
+    bucket_sync_state
+    bucket_sync_util
+    bucket_sync_async
+    bucket_sync_remote
+    dl)
+template_warnings(bucket_sync_download)
+
+add_library(bucket_sync_maintenance STATIC
+    src/base/maintenance/maintenance.cpp
+    src/base/maintenance/fs_ops.cpp
+    src/base/maintenance/archive_gc.cpp)
+target_include_directories(bucket_sync_maintenance PUBLIC include)
+target_include_directories(bucket_sync_maintenance SYSTEM PUBLIC
+    third_party/tl_expected/include)
+target_compile_definitions(bucket_sync_maintenance PUBLIC _FILE_OFFSET_BITS=64)
+target_compile_features(bucket_sync_maintenance PRIVATE cxx_std_20)
+target_link_libraries(bucket_sync_maintenance PUBLIC
+    bucket_sync_config
+    bucket_sync_crypto
+    bucket_sync_state
+    bucket_sync_download)
+template_warnings(bucket_sync_maintenance)
+
+add_library(bucket_sync_core STATIC
+    src/base/storage/backend.cpp)
 target_compile_definitions(bucket_sync_core PUBLIC _FILE_OFFSET_BITS=64)
 target_include_directories(bucket_sync_core PUBLIC include)
 set_source_files_properties(
@@ -199,7 +269,9 @@ target_include_directories(bucket_sync_core SYSTEM PRIVATE
     third_party/opendal/include)
 target_include_directories(bucket_sync_core SYSTEM PUBLIC
     third_party/tl_expected/include)
-target_link_libraries(bucket_sync_core PUBLIC dl bucket_sync_async)
+target_link_libraries(bucket_sync_core PUBLIC dl bucket_sync_async
+    bucket_sync_config bucket_sync_crypto bucket_sync_state bucket_sync_util
+    bucket_sync_download bucket_sync_maintenance)
 target_compile_features(bucket_sync_core PRIVATE cxx_std_20)
 target_compile_definitions(bucket_sync_core PRIVATE TOML_EXCEPTIONS=0)
 template_warnings(bucket_sync_core)
@@ -276,6 +348,8 @@ if(BUCKET_ARCHIVE_TARGET)
     # The downloader owns the extraction dispatch; when the archive stack is
     # present it links the reader and compiles the archive path.
     target_link_libraries(bucket_sync_core PUBLIC bucket_sync_archive)
+    target_link_libraries(bucket_sync_download PUBLIC bucket_sync_archive)
+    target_compile_definitions(bucket_sync_download PUBLIC BUCKET_ARCHIVE_ENABLED=1)
     target_compile_definitions(bucket_sync_core PUBLIC BUCKET_ARCHIVE_ENABLED=1)
 endif()
 
@@ -354,6 +428,7 @@ template_warnings(bucket_sync_remote)
 
 if(TEMPLATE_BUILD_TESTS)
     enable_testing()
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
     set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
     set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
@@ -368,6 +443,10 @@ if(TEMPLATE_BUILD_TESTS)
     target_link_libraries(template_tests PRIVATE template_base)
     template_warnings(template_tests)
     add_test(NAME distance COMMAND template_tests)
+
+    add_test(NAME bucket_sync_module_boundaries
+             COMMAND Python3::Interpreter
+                     ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_module_boundaries.py)
 
     add_executable(smoke_dispatch tests/smoke_dispatch.cpp)
     target_link_libraries(smoke_dispatch PRIVATE template_base)
@@ -448,6 +527,21 @@ if(TEMPLATE_BUILD_TESTS)
     target_link_libraries(bucket_sync_ownership_tests PRIVATE bucket_sync_core)
     template_warnings(bucket_sync_ownership_tests)
     add_test(NAME bucket_sync_ownership COMMAND bucket_sync_ownership_tests)
+
+    add_executable(bucket_sync_status_view_tests
+        tests/test_status_view.cpp
+        src/extension/status_view.cpp)
+    target_link_libraries(bucket_sync_status_view_tests PRIVATE bucket_sync_async)
+    template_warnings(bucket_sync_status_view_tests)
+    add_test(NAME bucket_sync_status_view COMMAND bucket_sync_status_view_tests)
+
+    add_executable(bucket_sync_run_controller_tests
+        tests/test_run_controller.cpp
+        src/extension/run_controller.cpp)
+    target_link_libraries(bucket_sync_run_controller_tests PRIVATE bucket_sync_async)
+    template_warnings(bucket_sync_run_controller_tests)
+    add_test(NAME bucket_sync_run_controller
+             COMMAND bucket_sync_run_controller_tests)
 
     add_executable(bucket_sync_remote_tests tests/test_remote.cpp)
     target_link_libraries(bucket_sync_remote_tests PRIVATE bucket_sync_remote)
@@ -586,8 +680,11 @@ if(TEMPLATE_BUILD_EXTENSION)
             src/extension/extension.cpp
             src/extension/diagnostics.cpp
             src/extension/config_store.cpp
+            src/extension/config_service.cpp
             src/extension/maintenance.cpp
             src/extension/run_controller.cpp
+            src/extension/sync_service.cpp
+            src/extension/status_query_service.cpp
             src/extension/status_view.cpp
             "${SM_SDK_DIR}/public/smsdk_ext.cpp")
         # SDK glue is third-party code: keep the project's -Werror for our

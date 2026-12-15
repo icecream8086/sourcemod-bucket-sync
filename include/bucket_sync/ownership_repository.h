@@ -59,10 +59,19 @@ public:
     }
 
     [[nodiscard]] Result<void> Open();
+    [[nodiscard]] bool HasPath() const noexcept
+    {
+        return repository_.HasPath();
+    }
     [[nodiscard]] StateStore &State() noexcept { return state_; }
     [[nodiscard]] const ArchiveManifestStore &Manifests() const noexcept
     {
         return manifests_;
+    }
+    [[nodiscard]] Result<StateStore::ArchiveEntries>
+    LoadArchiveManifest(const std::filesystem::path &target) const
+    {
+        return repository_.LoadArchiveManifest(target);
     }
     [[nodiscard]] Result<void> Commit();
 

@@ -70,7 +70,7 @@ Result<PrunePlan> PlanPrune(const SyncConfig &config)
 }
 
 MaintenanceReport ExecuteClean(
-    const CleanPlan &plan,
+    const CleanPlan &plan, OwnershipUnitOfWork &ownership,
     const std::function<bool(std::string_view)> &still_configured)
 {
     const SyncConfig &config = plan.config;
@@ -82,26 +82,12 @@ MaintenanceReport ExecuteClean(
     // Remote collection parts are committed independently, so the entries
     // alone cannot name their sidecars. The state manifest records every part
     // with its URL as identity; use those destinations to find the leftovers.
-    OwnershipRepository ownership(config.options.state_path);
-    StateStore state(config.options.state_path);
+    StateStore &state = ownership.State();
     std::vector<std::string> remote_targets;
-    if (ownership.HasPath())
+    for (const auto &[dest, record] : state.Entries())
     {
-        Result<StateStore> loaded = ownership.LoadState();
-        if (loaded)
-        {
-            state = std::move(*loaded);
-            for (const auto &[dest, record] : state.Entries())
-            {
-                if (IsRemotePartKey(record.key))
-                    remote_targets.push_back(dest);
-            }
-        }
-        else
-        {
-            AddIssue(report, MaintenanceIssueKind::StateManifest, "state",
-                     loaded.error().Format());
-        }
+        if (IsRemotePartKey(record.key))
+            remote_targets.push_back(dest);
     }
 
     ArchiveManifestStore manifests = ownership.Manifests();
@@ -177,7 +163,7 @@ MaintenanceReport ExecuteClean(
     }
     if (archive_state_changed)
     {
-        Result<void> saved = ownership.SaveState(state);
+        Result<void> saved = ownership.Commit();
         if (!saved)
             AddIssue(report, MaintenanceIssueKind::Save, "state",
                      saved.error().Format());
@@ -186,7 +172,8 @@ MaintenanceReport ExecuteClean(
     return report;
 }
 
-MaintenanceReport ExecutePrune(const PrunePlan &plan)
+MaintenanceReport ExecutePrune(const PrunePlan &plan,
+                               OwnershipUnitOfWork &ownership)
 {
     const SyncConfig &config = plan.config;
     MaintenanceReport report;
@@ -194,24 +181,9 @@ MaintenanceReport ExecutePrune(const PrunePlan &plan)
     const std::filesystem::path &root = config.options.root;
     TargetPolicy targets(config);
 
-    OwnershipRepository ownership(config.options.state_path);
-    StateStore state(config.options.state_path);
-    bool state_loaded = false;
+    StateStore &state = ownership.State();
+    const bool state_loaded = ownership.HasPath();
     bool state_changed = false;
-    if (ownership.HasPath())
-    {
-        Result<StateStore> loaded = ownership.LoadState();
-        if (loaded)
-        {
-            state = std::move(*loaded);
-            state_loaded = true;
-        }
-        else
-        {
-            AddIssue(report, MaintenanceIssueKind::StateManifest, "state",
-                     loaded.error().Format());
-        }
-    }
 
     for (const SyncEntry &entry : config.files)
     {
@@ -240,15 +212,18 @@ MaintenanceReport ExecutePrune(const PrunePlan &plan)
             const StateStore::ArchiveEntries *records = nullptr;
             ArchiveManifestStore manifests = ownership.Manifests();
             StateStore::ArchiveEntries manifest_entries;
-            Result<StateStore::ArchiveEntries> loaded_manifest =
-                ownership.LoadArchiveManifest(target);
-            if (!loaded_manifest)
+            if (manifests.HasPath())
             {
-                AddIssue(report, MaintenanceIssueKind::ArchiveManifest,
-                         target.string(), loaded_manifest.error().Format());
-                continue;
+                Result<StateStore::ArchiveEntries> loaded_manifest =
+                    ownership.LoadArchiveManifest(target);
+                if (!loaded_manifest)
+                {
+                    AddIssue(report, MaintenanceIssueKind::ArchiveManifest,
+                             target.string(), loaded_manifest.error().Format());
+                    continue;
+                }
+                manifest_entries = std::move(*loaded_manifest);
             }
-            manifest_entries = std::move(*loaded_manifest);
             std::string manifest_error;
             if (!manifest_entries.empty())
                 records = &manifest_entries;
@@ -476,7 +451,7 @@ MaintenanceReport ExecutePrune(const PrunePlan &plan)
 
     if (state_changed)
     {
-        Result<void> saved = ownership.SaveState(state);
+        Result<void> saved = ownership.Commit();
         if (!saved)
             AddIssue(report, MaintenanceIssueKind::Save, "state",
                      saved.error().Format());
@@ -511,7 +486,18 @@ MaintenanceReport CleanupPartialFilesReport(
             {MaintenanceIssueKind::Other, "clean plan", plan.error().Format()});
         return report;
     }
-    return ExecuteClean(*plan, still_configured);
+    OwnershipUnitOfWork ownership(
+        OwnershipRepository(config.options.state_path));
+    Result<void> opened = ownership.Open();
+    if (!opened)
+    {
+        MaintenanceReport report;
+        report.issues.push_back(
+            {MaintenanceIssueKind::StateManifest, "state",
+             opened.error().Format()});
+        return report;
+    }
+    return ExecuteClean(*plan, ownership, still_configured);
 }
 
 MaintenanceReport PruneDownloadedFilesReport(const SyncConfig &config)
@@ -524,7 +510,18 @@ MaintenanceReport PruneDownloadedFilesReport(const SyncConfig &config)
             {MaintenanceIssueKind::Other, "prune plan", plan.error().Format()});
         return report;
     }
-    return ExecutePrune(*plan);
+    OwnershipUnitOfWork ownership(
+        OwnershipRepository(config.options.state_path));
+    Result<void> opened = ownership.Open();
+    if (!opened)
+    {
+        MaintenanceReport report;
+        report.issues.push_back(
+            {MaintenanceIssueKind::StateManifest, "state",
+             opened.error().Format()});
+        return report;
+    }
+    return ExecutePrune(*plan, ownership);
 }
 
 

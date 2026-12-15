@@ -1,0 +1,14 @@
+Checks: >-
+  -*,
+  bugprone-exception-escape,
+  bugprone-unhandled-self-assignment,
+  bugprone-use-after-move,
+  bugprone-unchecked-optional-access,
+  clang-analyzer-core.*,
+  clang-analyzer-cplusplus.*,
+  clang-analyzer-deadcode.*,
+  clang-analyzer-security.*,
+  clang-analyzer-unix.*
+WarningsAsErrors: ''
+HeaderFilterRegex: '^(include|src)/.*'
+FormatStyle: none

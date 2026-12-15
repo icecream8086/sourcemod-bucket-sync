@@ -15,6 +15,8 @@
 namespace bucket_sync
 {
 
+class OwnershipUnitOfWork;
+
 enum class MaintenanceIssueKind : std::uint8_t
 {
     Other,
@@ -64,12 +66,13 @@ struct PrunePlan
 // extraction staging for every configured entry. Never touches final targets.
 // `still_configured` is an optional late recheck before destructive GC.
 [[nodiscard]] MaintenanceReport ExecuteClean(
-    const CleanPlan &plan,
+    const CleanPlan &plan, OwnershipUnitOfWork &ownership,
     const std::function<bool(std::string_view)> &still_configured = {});
 
 // Prunes final targets for configured entries. File targets are exact; archive
 // and remote collection targets delete only manifest-owned objects.
-[[nodiscard]] MaintenanceReport ExecutePrune(const PrunePlan &plan);
+[[nodiscard]] MaintenanceReport ExecutePrune(
+    const PrunePlan &plan, OwnershipUnitOfWork &ownership);
 
 [[nodiscard]] MaintenanceReport CleanupPartialFilesReport(
     const SyncConfig &config,

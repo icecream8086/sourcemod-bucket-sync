@@ -51,6 +51,12 @@ Result<void> OwnershipUnitOfWork::Open()
 {
     if (opened_)
         return {};
+    if (!repository_.HasPath())
+    {
+        state_ = StateStore{};
+        opened_ = true;
+        return {};
+    }
     Result<StateStore> loaded = repository_.LoadState();
     if (!loaded)
         return tl::make_unexpected(loaded.error());
@@ -64,6 +70,8 @@ Result<void> OwnershipUnitOfWork::Commit()
     if (!opened_)
         return Fail(ErrorKind::Internal,
                     "ownership unit of work is not open");
+    if (!repository_.HasPath())
+        return {};
     return repository_.SaveState(state_);
 }
 

@@ -96,6 +96,15 @@ int main()
               invalid.error().kind == bucket_sync::ErrorKind::InvalidArgument,
           "repository rejects empty state path");
 
+    bucket_sync::OwnershipUnitOfWork memory_only(
+        bucket_sync::OwnershipRepository({}));
+    Check(memory_only.Open().has_value(),
+          "unit of work opens without a state path");
+    memory_only.State().Update("addons/memory.vpk", "maps/memory.vpk", 3,
+                               digest);
+    Check(memory_only.Commit().has_value(),
+          "unit of work commits without a state path");
+
     if (g_failures != 0)
     {
         std::cerr << g_failures << " test(s) failed\n";
