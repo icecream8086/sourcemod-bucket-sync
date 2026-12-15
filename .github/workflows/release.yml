@@ -105,6 +105,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Require verified commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          verified=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}" \
+            --jq '.commit.verification.verified')
+          if [ "$verified" != "true" ]; then
+            echo "::error::Release commit ${GITHUB_SHA} is not verified; merge through GitHub before releasing"
+            exit 1
+          fi
       - uses: actions/download-artifact@v4
         with:
           name: bucket_sync-Linux
