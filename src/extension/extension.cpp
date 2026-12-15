@@ -113,7 +113,7 @@ public:
         char state_path[PLATFORM_MAX_PATH];
         g_pSM->BuildPath(Path_SM, state_path, sizeof(state_path),
                          "data/bucket_sync_state.json");
-        state_path_ = state_path;
+        config_store_.SetStatePath(state_path);
         char game_path[PLATFORM_MAX_PATH];
         g_pSM->BuildPath(Path_Game, game_path, sizeof(game_path), "");
         // BuildPath may return a directory with a trailing separator; strip it
@@ -635,7 +635,6 @@ public:
 
 private:
     std::filesystem::path config_path_;
-    std::filesystem::path state_path_;
     std::filesystem::path game_root_;
     Diagnostics diagnostics_;
     ConfigStore config_store_;

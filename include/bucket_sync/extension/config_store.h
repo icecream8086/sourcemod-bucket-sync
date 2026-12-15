@@ -17,6 +17,7 @@ class ConfigStore
 public:
     void SetPaths(std::filesystem::path config_path,
                   std::filesystem::path game_root);
+    void SetStatePath(std::filesystem::path state_path);
 
     // Replaces the snapshot on success; on failure clears it.
     [[nodiscard]] bool Load(ConfigError &error);
@@ -38,6 +39,7 @@ public:
 private:
     std::filesystem::path config_path_;
     std::filesystem::path game_root_;
+    std::filesystem::path state_path_;
     mutable std::mutex mutex_;
     std::optional<SyncConfig> config_;
 };
