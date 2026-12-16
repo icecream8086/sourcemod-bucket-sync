@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install clang-tidy
-        run: sudo apt-get update && sudo apt-get install -y clang-tidy cmake ninja-build
+        run: sudo apt-get update && sudo apt-get install -y clang-tidy cmake ninja-build libssl-dev
       - name: Configure compile database
         run: |
           cmake -S . -B build -G Ninja \
