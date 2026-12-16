@@ -2,6 +2,7 @@
 
 #include "bucket_sync/async.h"
 #include "bucket_sync/backend.h"
+#include "bucket_sync/clock.h"
 #include "bucket_sync/config.h"
 #include "bucket_sync/download/job.h"
 #include "bucket_sync/download/target_policy.h"
@@ -41,7 +42,8 @@ public:
                       ProgressTracker &progress, const CancellationToken &token,
                       LogFn logger = {}, bool unlimited_retry = false,
                       RemoteResolver *resolver = nullptr,
-                      OwnershipRepository ownership = {});
+                      OwnershipRepository ownership = OwnershipRepository{},
+                      const Clock &clock = SystemClockRef());
 
     ChunkedDownloader(const ChunkedDownloader &) = delete;
     ChunkedDownloader &operator=(const ChunkedDownloader &) = delete;
@@ -86,6 +88,7 @@ private:
     bool unlimited_retry_ = false;
     // Resolves remote-url entries into concrete parts. Never owned.
     RemoteResolver *resolver_ = nullptr;
+    const Clock &clock_;
     mutable std::mutex log_mutex_;
 };
 

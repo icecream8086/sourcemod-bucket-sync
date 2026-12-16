@@ -1,5 +1,7 @@
 #include "bucket_sync/maintenance.h"
 
+#include "maintenance_test_helpers.h"
+
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -106,6 +108,41 @@ int main()
     Check(!plan, "prune plan rejects an empty game root");
     Check(plan.error().kind == bucket_sync::ErrorKind::InvalidArgument,
           "empty game root is an invalid argument");
+
+    {
+        bucket_sync::SyncConfig prune_config;
+        prune_config.options.root = root / "prune_disabled";
+        prune_config.options.state_path =
+            prune_config.options.root / "state.json";
+        AddFileEntry(prune_config, "maps/enabled.vpk",
+                     "addons/enabled.vpk");
+        AddFileEntry(prune_config, "maps/disabled.vpk",
+                     "addons/disabled.vpk");
+        prune_config.files.back().sync = false;
+
+        std::filesystem::create_directories(
+            prune_config.options.root / "addons");
+        std::ofstream(prune_config.options.root / "addons/enabled.vpk")
+            << "enabled";
+        std::ofstream(prune_config.options.root / "addons/disabled.vpk")
+            << "disabled";
+
+        const auto prune_plan = bucket_sync::PlanPrune(prune_config);
+        Check(prune_plan.has_value(), "prune plan with disabled entry");
+        Check(prune_plan && prune_plan->config.files.size() == 1,
+              "prune plan excludes sync=false entries");
+
+        const auto prune_report =
+            bucket_sync::PruneDownloadedFilesReport(prune_config);
+        Check(prune_report.removed == 1 && prune_report.Ok(),
+              "prune removes only enabled entries");
+        Check(!std::filesystem::exists(prune_config.options.root /
+                                       "addons/enabled.vpk"),
+              "prune removes the enabled target");
+        Check(std::filesystem::exists(prune_config.options.root /
+                                      "addons/disabled.vpk"),
+              "prune preserves the sync=false target");
+    }
 
     if (g_failures != 0)
     {

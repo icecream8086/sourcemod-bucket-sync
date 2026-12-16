@@ -1,15 +1,17 @@
 #include "bucket_sync/config.h"
 #include "bucket_sync/archive_manifest.h"
-#include "bucket_sync/maintenance/archive_gc.h"
-#include "bucket_sync/download/file_sink.h"
+#include "archive_gc.h"
+#include "file_sink.h"
 #include "bucket_sync/sha256.h"
-#include "bucket_sync/download/publisher.h"
-#include "bucket_sync/download/resume_store.h"
+#include "publisher.h"
+#include "resume_store.h"
 #include "bucket_sync/download/target_policy.h"
 #include "bucket_sync/downloader.h"
 #include "bucket_sync/state_store.h"
 
 #include <gtest/gtest.h>
+
+#include "maintenance_test_helpers.h"
 
 #include <atomic>
 #include <filesystem>
@@ -681,7 +683,7 @@ TEST_F(FsSafetyTest, TargetPolicyNormalizesTrailingSlash)
 
     config_.options.archive.into_subdir = false;
     TargetPolicy policy(config_);
-    EXPECT_EQ(policy.target(entry), root_ / "addons");
+    EXPECT_EQ(policy.target(entry).Path(), root_ / "addons");
     EXPECT_EQ(policy.staging(entry), root_ / "addons.extract.tmp");
     EXPECT_EQ(policy.merge(entry), root_ / "addons.merge.tmp");
 }
@@ -696,7 +698,7 @@ TEST_F(FsSafetyTest, TargetPolicyArchiveSubdir)
 
     config_.options.archive.into_subdir = true;
     TargetPolicy policy(config_);
-    EXPECT_EQ(policy.target(entry), root_ / "addons/foo");
+    EXPECT_EQ(policy.target(entry).Path(), root_ / "addons/foo");
     EXPECT_EQ(policy.staging(entry), root_ / "addons/foo.extract.tmp");
     EXPECT_EQ(policy.archive_stem(entry), "foo");
 }

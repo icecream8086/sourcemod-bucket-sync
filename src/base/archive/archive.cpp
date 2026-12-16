@@ -5,7 +5,6 @@
 #include "bucket_sync/archive.h"
 #include "bucket_sync/guarded_task.h"
 #include "bucket_sync/platform/file_io.h"
-#include "bucket_sync/unique_fd.h"
 
 #include <archive.h>
 #include <archive_entry.h>
@@ -327,7 +326,7 @@ private:
                      opened.error().Format());
             return false;
         }
-        UniqueFd fd = std::move(*opened);
+        platform::FileHandle fd = std::move(*opened);
 
         bool ok = true;
         while (true)

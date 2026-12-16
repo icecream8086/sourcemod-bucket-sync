@@ -95,12 +95,12 @@ TargetPath TargetPolicy::target(const SyncEntry &entry) const
 
 std::filesystem::path TargetPolicy::staging(const SyncEntry &entry) const
 {
-    return staging_for(target(entry));
+    return staging_for(target(entry).Path());
 }
 
 std::filesystem::path TargetPolicy::merge(const SyncEntry &entry) const
 {
-    return merge_for(target(entry));
+    return merge_for(target(entry).Path());
 }
 
 StateKey TargetPolicy::state_key(const std::filesystem::path &target) const

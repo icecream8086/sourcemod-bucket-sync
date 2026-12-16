@@ -3,11 +3,11 @@
 
 #include "bucket_sync/archive_manifest.h"
 #include "bucket_sync/archive.h"
-#include "bucket_sync/download/archive_sink.h"
-#include "bucket_sync/download/file_sink.h"
-#include "bucket_sync/download/publisher.h"
-#include "bucket_sync/download/retry.h"
-#include "bucket_sync/download/sequential.h"
+#include "archive_sink.h"
+#include "file_sink.h"
+#include "publisher.h"
+#include "retry.h"
+#include "sequential.h"
 #include "bucket_sync/sha256.h"
 
 #include <algorithm>
@@ -61,7 +61,7 @@ Result<void> SequentialCopyArchive(
         std::vector<std::byte> buffer = sink.AcquireBuffer(size);
         Result<std::size_t> got = read(buffer);
         if (!got)
-            return Fail(got.error().message);
+            return Fail(got.error());
         if (*got == 0)
             return {};
         if (*got > buffer.size())
@@ -188,19 +188,16 @@ bool ArchiveDownloader::FinishArchive(
         staged->files = std::move(manifest);
         const auto elapsed =
             std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - start);
+                context_.clock.Now() - start);
         Log("archive staged key=" + item.label + " files=" +
             std::to_string(entries) + " ms=" + std::to_string(elapsed.count()));
         return true;
     }
 
-    if (!WriteArchiveGenerationMarker(staging, generation, error))
+    if (!WriteArchiveGenerationMarker(staging, generation.View(), error))
         return false;
 
-    ArchiveManifestStore manifests =
-        context_.ownership
-            ? context_.ownership->Manifests()
-            : OwnershipRepository(context_.options.state_path).Manifests();
+    ArchiveManifestStore manifests = context_.ownership.Manifests();
     std::filesystem::path manifest_temp;
     if (!manifests.WriteTemp(target, manifest_entries, manifest_temp, error))
         return false;
@@ -217,19 +214,16 @@ bool ArchiveDownloader::FinishArchive(
 
     if (context_.state.HasPath())
     {
-        context_.state.UpdateArchive(context_.targets.state_key(target),
-                                     item.state_key, std::move(record));
-        Result<void> saved =
-            context_.ownership
-                ? context_.ownership->SaveState(context_.state)
-                : OwnershipRepository(context_.options.state_path)
-                      .SaveState(context_.state);
+        context_.state.UpdateArchive(
+            std::string(context_.targets.state_key(target).View()),
+            item.state_key, std::move(record));
+        Result<void> saved = context_.ownership.SaveState(context_.state);
         if (!saved)
             Log("archive state save failed: " + saved.error().Format());
     }
     context_.progress.FileFinished();
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - start);
+        context_.clock.Now() - start);
     Log("archive done key=" + item.label + " files=" +
         std::to_string(entries) + " ms=" + std::to_string(elapsed.count()));
     return true;
@@ -269,20 +263,21 @@ bool ArchiveDownloader::DownloadArchiveDirect(
         return false;
     }
     const std::uint64_t size = *measured_size;
-    context_.progress.FileStartedAdjustTotal(index, size);
-    const auto file_start = std::chrono::steady_clock::now();
+    context_.progress.FileStartedAdjustTotal(index, size, item.display_key);
+    const auto file_start = context_.clock.Now();
     Log("archive start key=" + item.label + " dest=" + PathString(target) +
         " mode=direct size=" + std::to_string(size));
 
-    std::string stream_error;
-    std::unique_ptr<ByteStream> stream =
-        item.source->OpenStream(&stream_error);
-    if (!stream)
+    Result<std::unique_ptr<ByteStream>> opened_stream =
+        item.source->OpenStream();
+    if (!opened_stream)
     {
         remove_staging();
-        error = "direct streaming unavailable: " + stream_error;
+        error = "direct streaming unavailable: " +
+                opened_stream.error().Format();
         return false;
     }
+    std::unique_ptr<ByteStream> stream = std::move(*opened_stream);
 
     ArchiveSink sink(staging, SingleArchiveFileName(item.archive_name),
                      ArchiveQueueBytes(options), context_.progress);
@@ -381,8 +376,8 @@ bool ArchiveDownloader::DownloadArchiveRangeStream(
         return false;
     }
     const std::uint64_t size = *measured_size;
-    context_.progress.FileStartedAdjustTotal(index, size);
-    const auto file_start = std::chrono::steady_clock::now();
+    context_.progress.FileStartedAdjustTotal(index, size, item.display_key);
+    const auto file_start = context_.clock.Now();
     Log("archive start key=" + item.label + " dest=" + PathString(target) +
         " mode=stream-ranged size=" + std::to_string(size));
 
@@ -395,9 +390,11 @@ bool ArchiveDownloader::DownloadArchiveRangeStream(
             return 0;
         const std::uint64_t length =
             std::min<std::uint64_t>(out.size(), size - offset);
-        if (!context_.read_range(*item.source, offset, out.first(
-                                 static_cast<std::size_t>(length)), error))
-            return Fail(error);
+        Result<void> read = context_.read_range(
+            *item.source, offset,
+            out.first(static_cast<std::size_t>(length)));
+        if (!read)
+            return tl::make_unexpected(read.error());
         offset += length;
         return static_cast<std::size_t>(length);
     };
@@ -455,23 +452,27 @@ bool ArchiveDownloader::DownloadArchiveRangeStream(
     return true;
 }
 
-bool ArchiveDownloader::Run(const DownloadJob &item, std::uint64_t index,
-                            std::string &error)
+Result<void> ArchiveDownloader::Run(const DownloadJob &item,
+                                    std::uint64_t index)
 {
-    return RunMode(item, index, TargetPolicy::staging_for(item.target), nullptr,
-                   error);
+    std::string error;
+    if (!RunMode(item, index, TargetPolicy::staging_for(item.target), nullptr,
+                 error))
+        return Fail(error.empty() ? "archive download failed" : error);
+    return {};
 }
 
-bool ArchiveDownloader::RunStaged(const DownloadJob &item, std::uint64_t index,
-                                  const std::filesystem::path &staging,
-                                  StagedArchive &staged, std::string &error)
+Result<void> ArchiveDownloader::RunStaged(
+    const DownloadJob &item, std::uint64_t index,
+    const std::filesystem::path &staging, StagedArchive &staged)
 {
+    std::string error;
     if (!RunMode(item, index, staging, &staged, error))
-        return false;
+        return Fail(error.empty() ? "archive staging failed" : error);
     staged.target = item.target;
     staged.state_key = item.state_key;
     staged.staging = staging;
-    return true;
+    return {};
 }
 
 bool ArchiveDownloader::RunMode(const DownloadJob &item, std::uint64_t index,
@@ -486,7 +487,7 @@ bool ArchiveDownloader::RunMode(const DownloadJob &item, std::uint64_t index,
 
         // A direct stream has no resume point: a retry restarts from byte 0.
         const unsigned attempts = options.download.retries + 1;
-        const auto deadline = std::chrono::steady_clock::now() +
+        const auto deadline = context_.clock.Now() +
                               std::chrono::seconds(
                                   options.download.retry_budget_seconds);
         for (unsigned attempt = 0;; ++attempt)
@@ -502,7 +503,7 @@ bool ArchiveDownloader::RunMode(const DownloadJob &item, std::uint64_t index,
                 if (attempt + 1 >= attempts)
                     return false;
                 if (options.download.retry_budget_seconds > 0 &&
-                    std::chrono::steady_clock::now() >= deadline)
+                    context_.clock.Now() >= deadline)
                     return false;
             }
             const unsigned exponent = std::min<unsigned>(attempt, 20);
@@ -516,7 +517,8 @@ bool ArchiveDownloader::RunMode(const DownloadJob &item, std::uint64_t index,
             Log("direct stream retry key=" + item.label + " attempt=" +
                 std::to_string(attempt + 1) + " ms=" +
                 std::to_string(backoff) + " err=" + error);
-            SleepUnlessCancelled(context_.token, backoff);
+            SleepUnlessCancelled(context_.token, backoff,
+                                 context_.clock);
         }
     }
     if (item.extract != ExtractMode::After)
@@ -565,8 +567,8 @@ bool ArchiveDownloader::RunMode(const DownloadJob &item, std::uint64_t index,
     }
     const std::uint64_t size = *measured_size;
 
-    context_.progress.FileStartedAdjustTotal(index, size);
-    const auto file_start = std::chrono::steady_clock::now();
+    context_.progress.FileStartedAdjustTotal(index, size, item.display_key);
+    const auto file_start = context_.clock.Now();
     Log("archive start key=" + key + " dest=" + PathString(target) +
         " mode=after size=" + std::to_string(size));
 
@@ -630,10 +632,11 @@ bool ArchiveDownloader::RunMode(const DownloadJob &item, std::uint64_t index,
             return 0;
         const std::uint64_t length =
             std::min<std::uint64_t>(out.size(), size - offset);
-        if (!context_.read_range(*item.source, offset,
-                                out.first(static_cast<std::size_t>(length)),
-                                error))
-            return Fail(error);
+        Result<void> read = context_.read_range(
+            *item.source, offset,
+            out.first(static_cast<std::size_t>(length)));
+        if (!read)
+            return tl::make_unexpected(read.error());
         offset += length;
         return static_cast<std::size_t>(length);
     };

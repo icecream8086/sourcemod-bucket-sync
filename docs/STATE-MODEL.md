@@ -49,10 +49,10 @@
   `Clean/Prune/ResetConf` 走 `Maintenance`；进入 `Running` 时记录 `forced`
   标记，`FinishRun()` 清掉 token 与标记。
 - 插件维护延迟线：真实玩家（排除 bot/SourceTV/Replay）离开后开始计时；
-  `sync`/`sync map` 在 `idle_seconds` 未走完时只创建 `pending` 计时器，
+  `sync`/`sync start -- <selector>` 在 `idle_seconds` 未走完时只创建 `pending` 计时器，
   期间有真人连接或 `sync cancel` 就放弃，计时结束仍无人则自动调用
   `BucketSync_Start`/`StartKey`。
-- `sync force` 只能由服务器控制台触发；它跳过延迟线与玩家门禁，进入后
+- `sync start --force` 只能由服务器控制台触发；它跳过延迟线与玩家门禁，进入后
   `forced` 运行不响应玩家连接（不取消），只有显式 `sync cancel` 或
   不可恢复错误结束。
 - forced 运行的可重试错误使用无次数上限的重试（退避仍封顶），

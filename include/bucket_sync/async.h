@@ -12,6 +12,7 @@
 #include <optional>
 #include <span>
 #include <thread>
+#include <utility>
 #include <vector>
 
 
@@ -68,12 +69,25 @@ private:
     std::vector<std::size_t> free_;
 };
 
-// Bounded worker pool. TrySubmit() is non-blocking and safe from the game
-// thread; tasks run only on workers and never touch SourceMod/engine APIs.
-class WorkerPool
+// Minimal execution port used by application services. Submit must not block
+// the game thread; shutdown is two-phase so callers never destroy resources
+// that a worker can still reference.
+class TaskExecutor
 {
 public:
     using Task = std::function<void(CancellationToken &)>;
+    virtual ~TaskExecutor() = default;
+
+    [[nodiscard]] virtual bool Submit(Task task) = 0;
+    virtual void RequestStop() = 0;
+    virtual void Join() = 0;
+};
+
+// Bounded worker pool. TrySubmit() is non-blocking and safe from the game
+// thread; tasks run only on workers and never touch SourceMod/engine APIs.
+class WorkerPool final : public TaskExecutor
+{
+public:
 
     WorkerPool(unsigned threads, std::size_t queue_capacity,
                ExceptionHandler exception_handler = {});
@@ -83,11 +97,15 @@ public:
     WorkerPool &operator=(const WorkerPool &) = delete;
 
     [[nodiscard]] bool TrySubmit(Task task);
+    [[nodiscard]] bool Submit(Task task) override
+    {
+        return TrySubmit(std::move(task));
+    }
 
     // Cancels all current and queued work. Does not join; call Join() from a
     // non-game thread (e.g. extension unload) before destruction.
-    void RequestStop();
-    void Join();
+    void RequestStop() override;
+    void Join() override;
 
     [[nodiscard]] std::size_t QueueSize() const;
     [[nodiscard]] std::size_t ThreadCount() const noexcept { return workers_.size(); }

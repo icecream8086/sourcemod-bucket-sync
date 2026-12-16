@@ -2,40 +2,24 @@
 
 #include <IPlayerHelpers.h>
 
-#include "bucket_sync/async.h"
-#include "bucket_sync/config.h"
-#include "bucket_sync/player_gate.h"
-#include "bucket_sync/progress.h"
-#include "bucket_sync/progress_bar.h"
-#include "bucket_sync/extension/config_store.h"
-#include "bucket_sync/extension/config_service.h"
+#include "bucket_sync/extension/player_gate.h"
 #include "bucket_sync/extension/composition_root.h"
-#include "bucket_sync/extension/event_adapters.h"
-#include "bucket_sync/extension/maintenance.h"
-#include "bucket_sync/extension/run_controller.h"
-#include "bucket_sync/extension/sync_service.h"
 #include "bucket_sync/extension/status_view.h"
-#include "bucket_sync/extension/status_query_service.h"
-#include "bucket_sync/extension/diagnostics.h"
-#include "bucket_sync/runtime_paths.h"
-#ifdef BUCKET_ARCHIVE_ENABLED
-#include "bucket_sync/archive.h"
-#endif
-#include "template_ext/async_log.h"
-#include "bucket_sync/native_args.h"
+#include "bucket_sync/extension/runtime_paths.h"
+#include "bucket_sync/extension/native_args.h"
 
-#include <atomic>
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <chrono>
-#include <filesystem>
-#include <string_view>
 #include <cstdio>
+#include <filesystem>
 #include <cstring>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 using namespace bucket_sync;
 
@@ -77,23 +61,14 @@ std::vector<std::string> ParseKeyList(std::string_view input)
 class BucketSyncExtension final : public SDKExtension, public IClientListener
 {
 public:
-    BucketSyncExtension()
-        : sync_dependencies_(MakeDefaultSyncDependencies()),
-          config_service_(config_store_, diagnostics_),
-          status_service_(config_store_, progress_),
-          sync_service_(config_service_, progress_, run_controller_,
-                        diagnostics_, sync_dependencies_),
-          maintenance_(config_store_, run_controller_, diagnostics_,
-                       sync_dependencies_.make_ownership)
-    {
-    }
+    BucketSyncExtension() = default;
 
     bool SDK_OnLoad(char *error, size_t maxlen, bool late) override
     {
         (void)error;
         (void)maxlen;
 
-        BuildConfigPath();
+        const std::filesystem::path config_path = BuildConfigPath();
         char state_path[PLATFORM_MAX_PATH];
         g_pSM->BuildPath(Path_SM, state_path, sizeof(state_path),
                          "data/bucket_sync_state.json");
@@ -112,25 +87,14 @@ public:
         char log_path[PLATFORM_MAX_PATH];
         g_pSM->BuildPath(Path_SM, log_path, sizeof(log_path), "logs/bucket_sync.log");
         RuntimePaths runtime_paths =
-            MakeRuntimePaths(game_root, config_path_, state_path, log_path);
+            MakeRuntimePaths(game_root, config_path, state_path, log_path);
         if (!runtime_paths.Valid())
             g_pSM->LogError(myself,
                             "[bucket-sync] incomplete runtime paths; state/log/config unavailable");
-        config_store_.SetRuntimePaths(std::move(runtime_paths));
-        if (!diagnostics_.Start(log_path))
+        runtime_ = std::make_unique<ExtensionRuntime>(std::move(runtime_paths));
+        if (!runtime_->DiagnosticsStarted())
             g_pSM->LogError(myself, "[bucket-sync] cannot open diagnostic log %s",
                             log_path);
-#ifdef BUCKET_ARCHIVE_ENABLED
-        LogDiag("archive stack: " + ArchiveStackVersion());
-#endif
-
-        worker_pool_ = std::make_unique<WorkerPool>(
-            2, 64, [this](std::string_view message) {
-                DiagError("worker: " + std::string(message));
-                progress_.SetState(SyncState::Failed);
-            });
-        (void)worker_pool_->TrySubmit(
-            [this](CancellationToken &) { LoadConfigSync(); });
 
         playerhelpers->AddClientListener(this);
         if (late)
@@ -145,14 +109,11 @@ public:
     void SDK_OnUnload() override
     {
         playerhelpers->RemoveClientListener(this);
-        if (worker_pool_)
+        if (runtime_)
         {
-            worker_pool_->RequestStop();
-            worker_pool_->Join();
-            worker_pool_.reset();
+            runtime_->Shutdown();
+            runtime_.reset();
         }
-        run_controller_.Finish();
-        diagnostics_.Stop();
     }
 
     void OnClientConnected(int client) override
@@ -183,9 +144,12 @@ public:
 
     cell_t Clean(std::string filter = {})
     {
-        if (!worker_pool_)
-            return -1;
-        return maintenance_.Clean(*worker_pool_, std::move(filter));
+        return runtime_ ? runtime_->Clean(std::move(filter)) : -1;
+    }
+
+    bool ReloadAsync()
+    {
+        return runtime_ && runtime_->ReloadAsync();
     }
 
     cell_t Start(bool force)
@@ -195,42 +159,43 @@ public:
 
     cell_t StartFiltered(bool force, std::vector<std::string> filters)
     {
-        if (!force && !players_.IsEmpty())
-            return 0;
-        if (!worker_pool_)
-            return -1;
-        return sync_service_.Start(*worker_pool_, force, std::move(filters));
+        return runtime_
+                   ? runtime_->Start(force, !players_.IsEmpty(),
+                                     std::move(filters))
+                   : -1;
     }
 
     void CancelCurrent()
     {
-        sync_service_.Cancel();
+        if (runtime_)
+            runtime_->Cancel();
     }
 
     // A real player joined a normal run: emergency brake. Forced runs are
     // deliberately exempt; only an explicit cancel stops them.
     void OnPlayerJoined()
     {
-        sync_service_.OnPlayerJoined();
+        if (runtime_)
+            runtime_->OnPlayerJoined();
     }
 
     cell_t ResetConf()
     {
-        if (!worker_pool_)
-            return -1;
-        return maintenance_.ResetConf(*worker_pool_);
+        return runtime_ ? runtime_->ResetConf() : -1;
     }
 
     cell_t FileCount()
     {
-        return static_cast<cell_t>(config_store_.FileCount());
+        return static_cast<cell_t>(runtime_ ? runtime_->FileCount() : 0);
     }
 
     cell_t FileIndex(const char *key)
     {
         if (key == nullptr)
             return -1;
-        const auto index = config_service_.FileIndex(key);
+        if (!runtime_)
+            return -1;
+        const auto index = runtime_->FileIndex(key);
         return index ? static_cast<cell_t>(*index) : -1;
     }
 
@@ -238,49 +203,48 @@ public:
     {
         if (buffer == nullptr || maxlen == 0)
             return 0;
-        const FileStatusViewModel view =
-            status_service_.FileStatus(static_cast<int>(index));
+        if (!runtime_)
+            return 0;
+        const FileStatusViewModel view = runtime_->FileStatus(
+            static_cast<int>(index));
         return StatusView::RenderFileStatus(view, buffer, maxlen);
     }
 
     cell_t Prune(std::string filter = {})
     {
-        if (!worker_pool_)
-            return -1;
-        return maintenance_.Prune(*worker_pool_, std::move(filter));
+        return runtime_ ? runtime_->Prune(std::move(filter)) : -1;
     }
 
     void LastError(char *buffer, std::size_t maxlen)
     {
         if (buffer == nullptr || maxlen == 0)
             return;
-        diagnostics_.LastError(buffer, maxlen);
+        if (runtime_)
+            runtime_->LastError(buffer, maxlen);
+        else
+            buffer[0] = '\0';
     }
 
     void Status(char *buffer, std::size_t maxlen)
     {
-        StatusView::RenderStatus(status_service_.Status(), buffer, maxlen);
+        if (runtime_)
+            StatusView::RenderStatus(runtime_->Status(), buffer, maxlen);
+        else if (maxlen > 0)
+            buffer[0] = '\0';
     }
 
     void CurrentStatus(char *buffer, std::size_t maxlen)
     {
-        StatusView::RenderCurrentStatus(status_service_.Status(), buffer,
-                                        maxlen);
+        if (runtime_)
+            StatusView::RenderCurrentStatus(runtime_->Status(), buffer,
+                                            maxlen);
+        else if (maxlen > 0)
+            buffer[0] = '\0';
     }
 
     int State() const
     {
-        return static_cast<int>(progress_.Snapshot().state);
-    }
-
-    bool LoadConfigSync()
-    {
-        return config_service_.Load();
-    }
-
-    bool TakeConfig(SyncConfig &out)
-    {
-        return config_service_.Take(out);
+        return runtime_ ? runtime_->State() : 0;
     }
 
     bool PlayersPresent() const { return !players_.IsEmpty(); }
@@ -288,7 +252,7 @@ public:
     // Delay-line window for `sync`/`sync map`; the plugin arms the timer.
     cell_t IdleSeconds()
     {
-        return static_cast<cell_t>(config_store_.IdleSeconds());
+        return static_cast<cell_t>(runtime_ ? runtime_->IdleSeconds() : 120);
     }
 
 private:
@@ -324,21 +288,11 @@ private:
         players_.SetPlayerCount(count);
     }
 
-    void DiagError(std::string_view message)
-    {
-        diagnostics_.Error(message);
-    }
-
-    void LogDiag(std::string_view message)
-    {
-        diagnostics_.Info(message);
-    }
-
-    void BuildConfigPath()
+    std::filesystem::path BuildConfigPath() const
     {
         char path[PLATFORM_MAX_PATH];
         g_pSM->BuildPath(Path_SM, path, sizeof(path), "configs/bucket_sync.toml");
-        config_path_ = path;
+        return std::filesystem::path(path);
     }
 
 public:
@@ -401,12 +355,7 @@ public:
 
     static cell_t Native_Reload(IPluginContext *, const cell_t *)
     {
-        if (!g_Extension.worker_pool_)
-            return 0;
-        return g_Extension.worker_pool_->TrySubmit(
-                   [](CancellationToken &) { g_Extension.LoadConfigSync(); })
-                   ? 1
-                   : 0;
+        return g_Extension.ReloadAsync() ? 1 : 0;
     }
 
     static cell_t Native_Players(IPluginContext *, const cell_t *)
@@ -465,19 +414,9 @@ public:
     }
 
 private:
-    std::filesystem::path config_path_;
-    Diagnostics diagnostics_;
-    ConfigStore config_store_;
-    SyncDependencies sync_dependencies_;
-    ConfigService config_service_;
     PlayerGate players_;
     std::array<bool, 256> real_clients_{};
-    ProgressTracker progress_;
-    StatusQueryService status_service_;
-    RunController run_controller_;
-    SyncApplicationService sync_service_;
-    MaintenanceService maintenance_;
-    std::unique_ptr<WorkerPool> worker_pool_;
+    std::unique_ptr<ExtensionRuntime> runtime_;
 };
 
 sp_nativeinfo_t g_Natives[] = {

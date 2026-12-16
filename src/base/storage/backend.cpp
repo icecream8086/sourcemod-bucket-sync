@@ -171,14 +171,49 @@ struct Api
     }
 };
 
-std::string TakeError(Api &api, opendal_error *error)
+ErrorKind OpenDalErrorKind(opendal_code code)
+{
+    switch (code)
+    {
+    case OPENDAL_NOT_FOUND:
+        return ErrorKind::NotFound;
+    case OPENDAL_PERMISSION_DENIED:
+        return ErrorKind::Permission;
+    case OPENDAL_UNSUPPORTED:
+    case OPENDAL_CONFIG_INVALID:
+    case OPENDAL_RANGE_NOT_SATISFIED:
+    case OPENDAL_IS_A_DIRECTORY:
+    case OPENDAL_NOT_A_DIRECTORY:
+    case OPENDAL_IS_SAME_FILE:
+        return ErrorKind::InvalidArgument;
+    case OPENDAL_ALREADY_EXISTS:
+    case OPENDAL_CONDITION_NOT_MATCH:
+    case OPENDAL_CONFLICT:
+        return ErrorKind::Conflict;
+    case OPENDAL_RATE_LIMITED:
+        return ErrorKind::RateLimited;
+    case OPENDAL_UNEXPECTED:
+        return ErrorKind::Other;
+    }
+    return ErrorKind::Other;
+}
+
+Error TakeError(Api &api, opendal_error *error)
 {
     if (error == nullptr)
-        return {};
+        return Error{"OpenDAL returned no error detail", 0, 0,
+                     ErrorKind::Other};
+    const ErrorKind kind = OpenDalErrorKind(error->code);
     std::string message(reinterpret_cast<const char *>(error->message.data),
                         error->message.len);
     api.error_free(error);
-    return message;
+    return Error{std::move(message), 0, 0, kind};
+}
+
+Error PrefixError(Error error, std::string_view prefix)
+{
+    error.message = std::string(prefix) + error.message;
+    return error;
 }
 
 void SetOption(Api &api, opendal_operator_options *options, const char *key,
@@ -212,7 +247,8 @@ public:
         opendal_result_reader_read result = api_->reader_read(
             reader_, reinterpret_cast<std::uint8_t *>(out.data()), out.size());
         if (result.error != nullptr)
-            return Fail(TakeError(*api_, result.error));
+            return Fail(PrefixError(TakeError(*api_, result.error),
+                                    "reader read failed: "));
         return static_cast<std::size_t>(result.size);
     }
 
@@ -235,19 +271,15 @@ public:
             api_->operator_free(operator_);
     }
 
-    bool Stat(std::string_view key, ObjectInfo &info, std::string &error) override
+    Result<ObjectInfo> Stat(std::string_view key) override
     {
         opendal_result_stat result = api_->operator_stat(operator_, std::string(key).c_str());
         if (result.error != nullptr)
-        {
-            error = "stat failed: " + TakeError(*api_, result.error);
-            return false;
-        }
+            return Fail(PrefixError(TakeError(*api_, result.error),
+                                    "stat failed: "));
         if (result.meta == nullptr)
-        {
-            error = "stat returned no metadata";
-            return false;
-        }
+            return Fail("stat returned no metadata");
+        ObjectInfo info;
         info.size = api_->metadata_length(result.meta);
         if (api_->metadata_etag != nullptr)
         {
@@ -261,18 +293,15 @@ public:
         if (api_->metadata_last_modified_ms != nullptr)
             info.last_modified_ms = api_->metadata_last_modified_ms(result.meta);
         api_->metadata_free(result.meta);
-        return true;
+        return info;
     }
 
-    bool ReadRange(std::string_view key, std::uint64_t offset,
-                   std::span<std::byte> out, std::string &error) override
+    Result<void> ReadRange(std::string_view key, std::uint64_t offset,
+                           std::span<std::byte> out) override
     {
         opendal_read_options *options = api_->read_options_new();
         if (options == nullptr)
-        {
-            error = "cannot allocate OpenDAL read options";
-            return false;
-        }
+            return Fail("cannot allocate OpenDAL read options");
         api_->read_options_set_range(options, offset, out.size());
 
         opendal_result_read result =
@@ -280,43 +309,33 @@ public:
         api_->read_options_free(options);
 
         if (result.error != nullptr)
-        {
-            error = "read failed: " + TakeError(*api_, result.error);
-            return false;
-        }
+            return Fail(PrefixError(TakeError(*api_, result.error),
+                                    "read failed: "));
         if (result.data.data == nullptr || result.data.len != out.size())
         {
             const std::uint64_t got = result.data.len;
             if (result.data.data != nullptr)
                 api_->bytes_free(&result.data);
-            error = "short read: expected " + std::to_string(out.size()) + ", got " +
-                    std::to_string(got);
-            return false;
+            return Fail("short read: expected " + std::to_string(out.size()) +
+                        ", got " + std::to_string(got));
         }
 
         std::memcpy(out.data(), result.data.data, out.size());
         api_->bytes_free(&result.data);
-        return true;
+        return {};
     }
 
-    std::unique_ptr<ByteStream> OpenReader(std::string_view key,
-                                           const ReaderTuning &tuning,
-                                           std::string &error) override
+    Result<std::unique_ptr<ByteStream>>
+    OpenReader(std::string_view key, const ReaderTuning &tuning) override
     {
         if (api_->reader_options_new == nullptr ||
             api_->operator_reader_with == nullptr || api_->reader_read == nullptr ||
             api_->reader_free == nullptr)
-        {
-            error = "loaded libopendal_c.so has no streaming reader API";
-            return nullptr;
-        }
+            return Fail("loaded libopendal_c.so has no streaming reader API");
 
         opendal_reader_options *options = api_->reader_options_new();
         if (options == nullptr)
-        {
-            error = "cannot allocate OpenDAL reader options";
-            return nullptr;
-        }
+            return Fail("cannot allocate OpenDAL reader options");
         api_->reader_options_set_concurrent(
             options, static_cast<std::uintptr_t>(tuning.concurrent));
         api_->reader_options_set_chunk(
@@ -328,16 +347,13 @@ public:
             operator_, std::string(key).c_str(), options);
         api_->reader_options_free(options);
         if (result.error != nullptr)
-        {
-            error = "reader open failed: " + TakeError(*api_, result.error);
-            return nullptr;
-        }
+            return Fail(PrefixError(TakeError(*api_, result.error),
+                                    "reader open failed: "));
         if (result.reader == nullptr)
-        {
-            error = "reader open returned null";
-            return nullptr;
-        }
-        return std::make_unique<OpenDalByteStream>(api_, result.reader);
+            return Fail("reader open returned null");
+        std::unique_ptr<ByteStream> stream =
+            std::make_unique<OpenDalByteStream>(api_, result.reader);
+        return stream;
     }
 
 private:
@@ -348,19 +364,15 @@ private:
 
 } // namespace
 
-std::unique_ptr<StorageBackend> CreateBackend(const StorageConfig &config,
-                                              std::string &error)
+Result<std::unique_ptr<StorageBackend>>
+CreateBackend(const StorageConfig &config)
 {
     if (config.type != "s3" && config.type != "webdav")
-    {
-        error = "unsupported storage type: " + config.type;
-        return nullptr;
-    }
+        return Fail(ErrorKind::InvalidArgument,
+                    "unsupported storage type: " + config.type);
     if (config.endpoint.empty())
-    {
-        error = "[storage].endpoint is required";
-        return nullptr;
-    }
+        return Fail(ErrorKind::InvalidArgument,
+                    "[storage].endpoint is required");
 
     auto api = std::make_shared<Api>();
     // Prefer libopendal_c.so next to the extension .so; fall back to the
@@ -379,24 +391,18 @@ std::unique_ptr<StorageBackend> CreateBackend(const StorageConfig &config,
     if (!api->Load(library_path.c_str(), first_error))
     {
         if (library_path == "libopendal_c.so")
-        {
-            error = std::move(first_error);
-            return nullptr;
-        }
-        if (!api->Load("libopendal_c.so", error))
-            return nullptr;
+            return Fail(std::move(first_error));
+        if (!api->Load("libopendal_c.so", first_error))
+            return Fail(std::move(first_error));
     }
     else if (!api->library.Valid())
     {
-        return nullptr;
+        return Fail("OpenDAL library did not remain loaded");
     }
 
     opendal_operator_options *options = api->options_new();
     if (options == nullptr)
-    {
-        error = "cannot allocate OpenDAL options";
-        return nullptr;
-    }
+        return Fail("cannot allocate OpenDAL options");
 
     SetOption(*api, options, "endpoint", config.endpoint);
     if (config.type == "s3")
@@ -446,17 +452,15 @@ std::unique_ptr<StorageBackend> CreateBackend(const StorageConfig &config,
     api->options_free(options);
 
     if (result.error != nullptr)
-    {
-        error = "operator init failed: " + TakeError(*api, result.error);
-        return nullptr;
-    }
+        return Fail(PrefixError(TakeError(*api, result.error),
+                                "operator init failed: "));
     if (result.op == nullptr)
-    {
-        error = "operator init returned null";
-        return nullptr;
-    }
+        return Fail("operator init returned null");
 
-    return std::make_unique<OpenDalBackend>(std::move(api), result.op, config.bucket);
+    std::unique_ptr<StorageBackend> backend =
+        std::make_unique<OpenDalBackend>(std::move(api), result.op,
+                                         config.bucket);
+    return backend;
 }
 
 } // namespace bucket_sync

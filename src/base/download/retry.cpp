@@ -1,10 +1,9 @@
-#include "bucket_sync/download/retry.h"
+#include "retry.h"
 
 #include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <string>
-#include <thread>
 
 namespace bucket_sync
 {
@@ -29,19 +28,41 @@ bool IsUnrecoverableError(std::string_view error)
     return false;
 }
 
-void SleepUnlessCancelled(const CancellationToken &token, std::uint64_t ms)
+bool IsUnrecoverableError(const Error &error)
 {
-    const auto deadline =
-        std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    switch (error.kind)
+    {
+    case ErrorKind::NotFound:
+    case ErrorKind::Permission:
+    case ErrorKind::InvalidArgument:
+    case ErrorKind::Conflict:
+    case ErrorKind::Cancelled:
+        return true;
+    case ErrorKind::Timeout:
+    case ErrorKind::RateLimited:
+    case ErrorKind::Io:
+    case ErrorKind::Internal:
+        return false;
+    case ErrorKind::Other:
+        return IsUnrecoverableError(std::string_view(error.message));
+    }
+    return false;
+}
+
+void SleepUnlessCancelled(const CancellationToken &token, std::uint64_t ms,
+                          const Clock &clock)
+{
+    const auto deadline = clock.Now() + std::chrono::milliseconds(ms);
     while (!token.IsCancelled())
     {
-        const auto now = std::chrono::steady_clock::now();
+        const auto now = clock.Now();
         if (now >= deadline)
             break;
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
             deadline - now);
-        std::this_thread::sleep_for(
-            std::min(left, std::chrono::milliseconds(50)));
+        if (left.count() <= 0)
+            break;
+        clock.SleepFor(std::min(left, std::chrono::milliseconds(50)));
     }
 }
 

@@ -1,6 +1,6 @@
 #include "bucket_sync/archive_manifest.h"
 
-#include "bucket_sync/fsync.h"
+#include "fsync.h"
 #include "bucket_sync/sha256.h"
 
 #include <json.hpp>
@@ -194,7 +194,13 @@ bool WriteArchiveGenerationMarker(const std::filesystem::path &target,
         error = "cannot flush target generation marker: " + marker.string();
         return false;
     }
-    return FsyncFile(marker, error);
+    Result<void> synced = FsyncFile(marker);
+    if (!synced)
+    {
+        error = synced.error().message;
+        return false;
+    }
+    return true;
 }
 
 bool ReadArchiveGenerationMarker(const std::filesystem::path &target,
@@ -298,7 +304,13 @@ bool ArchiveManifestStore::WriteTemp(const std::filesystem::path &target,
             return false;
         }
     }
-    return FsyncFile(temp, error);
+    Result<void> synced = FsyncFile(temp);
+    if (!synced)
+    {
+        error = synced.error().message;
+        return false;
+    }
+    return true;
 }
 
 bool ArchiveManifestStore::Commit(const std::filesystem::path &temp,
@@ -314,7 +326,13 @@ bool ArchiveManifestStore::Commit(const std::filesystem::path &temp,
         error = "cannot commit archive manifest: " + ec.message();
         return false;
     }
-    return FsyncDirectory(path_for(target), error);
+    Result<void> synced = FsyncDirectory(path_for(target));
+    if (!synced)
+    {
+        error = synced.error().message;
+        return false;
+    }
+    return true;
 }
 
 bool ArchiveManifestStore::Remove(const std::filesystem::path &target,
@@ -323,7 +341,7 @@ bool ArchiveManifestStore::Remove(const std::filesystem::path &target,
     Entries entries;
     if (!Load(target, entries, error))
         return false;
-    if (entries.erase(key) == 0)
+    if (entries.erase(key.value) == 0)
         return true;
     if (entries.empty())
     {

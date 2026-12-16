@@ -132,7 +132,7 @@ bash scripts/build-image.sh
 | Variable | Default | Meaning |
 |---|---|---|
 | `BUCKET_ARCHIVE_ROOT` | `/opt/archive-deps` | prefix with the three static archives |
-| `BUCKET_ENABLE_ARCHIVE` | `ON` | link `bucket_sync_archive` into the extension |
+| `BUCKET_ENABLE_ARCHIVE` | `ON` | link `bucket_sync_archive_libarchive` through `bucket_sync_runtime` |
 
 The `bucket_archive` interface target carries include dirs and link order
 (`libarchive.a`, `libzstd.a`, `libz.a`). If the prefix is missing and the

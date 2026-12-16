@@ -36,26 +36,36 @@ bool MatchesDest(const SyncEntry &entry, std::string_view filter)
 
 } // namespace
 
+void MaintenanceService::Log(EventLevel level, std::string message)
+{
+    events_.Publish(LogEvent{level, "maintenance", std::move(message)});
+}
+
+void MaintenanceService::PublishReport(const MaintenanceReport &report)
+{
+    events_.Publish(MaintenanceEvent{report});
+}
+
 MaintenanceService::MaintenanceService(ConfigStore &config,
                                        RunController &runs,
-                                       Diagnostics &diagnostics,
+                                       EventSink &events,
                                        SyncDependencies::OwnershipFactory
                                            ownership_factory)
     : config_(config),
       runs_(runs),
-      diagnostics_(diagnostics),
+      events_(events),
       ownership_factory_(std::move(ownership_factory))
 {
 }
 
-int MaintenanceService::Clean(WorkerPool &pool, std::string filter)
+int MaintenanceService::Clean(TaskExecutor &pool, std::string filter)
 {
     return runs_.BeginMaintenance(
         pool, [this, filter = std::move(filter)]() {
         ConfigError error;
         if (!config_.Load(error))
         {
-            diagnostics_.Error("config error: " + error.Format());
+            Log(EventLevel::Error, "config error: " + error.Format());
             return;
         }
         auto config = config_.Snapshot();
@@ -84,7 +94,7 @@ int MaintenanceService::Clean(WorkerPool &pool, std::string filter)
         const Result<CleanPlan> plan = PlanClean(*config);
         if (!plan)
         {
-            diagnostics_.Error("clean plan: " + plan.error().Format());
+            Log(EventLevel::Error, "clean plan: " + plan.error().Format());
             return;
         }
         OwnershipUnitOfWork ownership(
@@ -92,30 +102,32 @@ int MaintenanceService::Clean(WorkerPool &pool, std::string filter)
         Result<void> opened = ownership.Open();
         if (!opened)
         {
-            diagnostics_.Error("clean state: " + opened.error().Format());
+            Log(EventLevel::Error, "clean state: " + opened.error().Format());
             return;
         }
         const MaintenanceReport report =
             ExecuteClean(*plan, ownership, still_configured);
         if (!report.Ok())
-            diagnostics_.Error("clean: " + report.Summary());
+            Log(EventLevel::Error, "clean: " + report.Summary());
         else
-            diagnostics_.Info("clean removed " + std::to_string(report.removed) +
-                              " file(s)");
+            Log(EventLevel::Info,
+                "clean removed " + std::to_string(report.removed) +
+                    " file(s)");
+        PublishReport(report);
         },
         [this](std::string_view message) {
-            diagnostics_.Error("clean worker: " + std::string(message));
+            Log(EventLevel::Error, "clean worker: " + std::string(message));
         });
 }
 
-int MaintenanceService::Prune(WorkerPool &pool, std::string filter)
+int MaintenanceService::Prune(TaskExecutor &pool, std::string filter)
 {
     return runs_.BeginMaintenance(
         pool, [this, filter = std::move(filter)]() {
         ConfigError error;
         if (!config_.Load(error))
         {
-            diagnostics_.Error("config error: " + error.Format());
+            Log(EventLevel::Error, "config error: " + error.Format());
             return;
         }
         auto config = config_.Snapshot();
@@ -129,7 +141,7 @@ int MaintenanceService::Prune(WorkerPool &pool, std::string filter)
         const Result<PrunePlan> plan = PlanPrune(*config);
         if (!plan)
         {
-            diagnostics_.Error("prune plan: " + plan.error().Format());
+            Log(EventLevel::Error, "prune plan: " + plan.error().Format());
             return;
         }
         OwnershipUnitOfWork ownership(
@@ -137,22 +149,24 @@ int MaintenanceService::Prune(WorkerPool &pool, std::string filter)
         Result<void> opened = ownership.Open();
         if (!opened)
         {
-            diagnostics_.Error("prune state: " + opened.error().Format());
+            Log(EventLevel::Error, "prune state: " + opened.error().Format());
             return;
         }
         const MaintenanceReport report = ExecutePrune(*plan, ownership);
         if (!report.Ok())
-            diagnostics_.Error("prune: " + report.Summary());
+            Log(EventLevel::Error, "prune: " + report.Summary());
         else
-            diagnostics_.Info("prune removed " + std::to_string(report.removed) +
-                              " file(s)");
+            Log(EventLevel::Info,
+                "prune removed " + std::to_string(report.removed) +
+                    " file(s)");
+        PublishReport(report);
         },
         [this](std::string_view message) {
-            diagnostics_.Error("prune worker: " + std::string(message));
+            Log(EventLevel::Error, "prune worker: " + std::string(message));
         });
 }
 
-int MaintenanceService::ResetConf(WorkerPool &pool)
+int MaintenanceService::ResetConf(TaskExecutor &pool)
 {
     return runs_.BeginMaintenance(
         pool, [this]() {
@@ -178,14 +192,15 @@ int MaintenanceService::ResetConf(WorkerPool &pool)
         config_.Reset();
 
         if (!config_ok || !map_ok)
-            diagnostics_.Error("resetconf: " + error.Format());
+            Log(EventLevel::Error, "resetconf: " + error.Format());
         else
-            diagnostics_.Info("resetconf: wrote " +
-                              config_.ConfigPath().string() + " and " +
-                              map_path.string());
+            Log(EventLevel::Info,
+                "resetconf: wrote " + config_.ConfigPath().string() +
+                    " and " + map_path.string());
         },
         [this](std::string_view message) {
-            diagnostics_.Error("maintenance worker: " + std::string(message));
+            Log(EventLevel::Error,
+                "maintenance worker: " + std::string(message));
         });
 }
 

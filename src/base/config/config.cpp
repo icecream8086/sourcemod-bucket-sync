@@ -1,5 +1,5 @@
 #include "bucket_sync/config.h"
-#include "bucket_sync/url_codec.h"
+#include "url_codec.h"
 
 #include <toml.hpp>
 
@@ -861,14 +861,14 @@ std::optional<std::vector<SyncEntry>> LoadSyncMap(const std::filesystem::path &p
             }
             if (key_encoding == "url")
             {
-                std::string decoded;
-                std::string decode_error;
-                if (!DecodeUrlKey(*key, decoded, decode_error))
+                Result<std::string> decoded = DecodeUrlKey(*key);
+                if (!decoded)
                 {
-                    error.message = "[[files]].key URL decode failed: " + decode_error;
+                    error.message = "[[files]].key URL decode failed: " +
+                                    decoded.error().message;
                     return std::nullopt;
                 }
-                *key = std::move(decoded);
+                *key = std::move(*decoded);
             }
             source_name = *key;
             source = ObjectKey{*key};
@@ -929,14 +929,14 @@ std::optional<std::vector<SyncEntry>> LoadSyncMap(const std::filesystem::path &p
         }
         else if (filename_encoding == "url")
         {
-            std::string decoded;
-            std::string decode_error;
-            if (!DecodeUrlKey(*dest, decoded, decode_error))
+            Result<std::string> decoded = DecodeUrlKey(*dest);
+            if (!decoded)
             {
-                error.message = "[[files]].dest URL decode failed: " + decode_error;
+                error.message = "[[files]].dest URL decode failed: " +
+                                decoded.error().message;
                 return std::nullopt;
             }
-            *dest = std::move(decoded);
+            *dest = std::move(*decoded);
         }
         if (!dest_is_directory)
         {
@@ -1210,7 +1210,8 @@ bool WriteDefaultSyncMap(const std::filesystem::path &path, ConfigError &error,
 #   如果要字面量 %XX，在 bucket_sync.toml 设 filename_encoding = "raw"。
 #
 # sync
-#   true（默认）下载；false 保留条目但跳过。适合临时停用，不必注释掉。
+#   true（默认）下载；false 保留条目但跳过下载，且不会被 sync prune 删除。
+#   适合临时停用，不必注释掉；其残留仍由 sync clean 按既有规则清理。
 #
 # sha256
 #   可选。64 位十六进制；配置后下载完成会强校验，不匹配保留旧文件。

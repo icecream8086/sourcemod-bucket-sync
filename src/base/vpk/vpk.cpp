@@ -1,4 +1,4 @@
-#include "bucket_sync/vpk.h"
+#include "vpk.h"
 
 #include <array>
 #include <cstdint>
@@ -45,20 +45,20 @@ bool ReadString(std::span<const std::uint8_t> tree, std::size_t &offset,
 
 } // namespace
 
-bool ValidateVpk(const std::filesystem::path &path, std::string &error)
+Result<void> ValidateVpk(const std::filesystem::path &path)
 {
     std::ifstream in(path, std::ios::binary);
     if (!in)
     {
-        error = "cannot open VPK: " + path.string();
-        return false;
+        return Fail(ErrorKind::Io,
+                    "cannot open VPK: " + path.string());
     }
     in.seekg(0, std::ios::end);
     const auto end = in.tellg();
     if (end < 12)
     {
-        error = "VPK smaller than header: " + path.string();
-        return false;
+        return Fail(ErrorKind::InvalidArgument,
+                    "VPK smaller than header: " + path.string());
     }
     const auto file_size = static_cast<std::uint64_t>(end);
     in.seekg(0);
@@ -68,13 +68,13 @@ bool ValidateVpk(const std::filesystem::path &path, std::string &error)
     in.read(reinterpret_cast<char *>(header.data()), 12);
     if (!in)
     {
-        error = "cannot read VPK header: " + path.string();
-        return false;
+        return Fail(ErrorKind::Io,
+                    "cannot read VPK header: " + path.string());
     }
     if (Le32(header_span.first(4)) != kVpkMagic)
     {
-        error = "bad VPK magic: " + path.string();
-        return false;
+        return Fail(ErrorKind::InvalidArgument,
+                    "bad VPK magic: " + path.string());
     }
     const std::uint32_t version = Le32(header_span.subspan(4, 4));
     std::uint64_t header_size = 0;
@@ -90,26 +90,26 @@ bool ValidateVpk(const std::filesystem::path &path, std::string &error)
                 static_cast<std::streamsize>(v2.size()));
         if (!in)
         {
-            error = "cannot read VPK v2 header: " + path.string();
-            return false;
+            return Fail(ErrorKind::Io,
+                        "cannot read VPK v2 header: " + path.string());
         }
     }
     else
     {
-        error = "unsupported VPK version " + std::to_string(version);
-        return false;
+        return Fail(ErrorKind::InvalidArgument,
+                    "unsupported VPK version " + std::to_string(version));
     }
 
     const std::uint64_t tree_size = Le32(header_span.subspan(8, 4));
     if (tree_size > file_size || header_size + tree_size > file_size)
     {
-        error = "VPK tree exceeds file: " + path.string();
-        return false;
+        return Fail(ErrorKind::InvalidArgument,
+                    "VPK tree exceeds file: " + path.string());
     }
     if (tree_size > 512ull * 1024 * 1024)
     {
-        error = "VPK tree too large: " + path.string();
-        return false;
+        return Fail(ErrorKind::InvalidArgument,
+                    "VPK tree too large: " + path.string());
     }
 
     in.seekg(static_cast<std::streamoff>(header_size));
@@ -118,8 +118,8 @@ bool ValidateVpk(const std::filesystem::path &path, std::string &error)
             static_cast<std::streamsize>(tree.size()));
     if (!in)
     {
-        error = "cannot read VPK tree: " + path.string();
-        return false;
+        return Fail(ErrorKind::Io,
+                    "cannot read VPK tree: " + path.string());
     }
 
     const std::uint64_t data_offset = header_size + tree_size;
@@ -128,7 +128,7 @@ bool ValidateVpk(const std::filesystem::path &path, std::string &error)
     while (offset + 2 <= tree_span.size())
     {
         if (Le16(tree_span.subspan(offset)) == kTreeTerminator)
-            return true;
+            return {};
 
         std::string extension;
         std::string directory;
@@ -137,14 +137,14 @@ bool ValidateVpk(const std::filesystem::path &path, std::string &error)
             !ReadString(tree_span, offset, directory) ||
             !ReadString(tree_span, offset, filename))
         {
-            error = "truncated VPK directory tree: " + path.string();
-            return false;
+            return Fail(ErrorKind::InvalidArgument,
+                        "truncated VPK directory tree: " + path.string());
         }
 
         if (offset + 16 > tree_span.size())
         {
-            error = "truncated VPK entry: " + path.string();
-            return false;
+            return Fail(ErrorKind::InvalidArgument,
+                        "truncated VPK entry: " + path.string());
         }
         const auto entry = tree_span.subspan(offset, 16);
         const std::uint16_t preload = Le16(entry.subspan(4, 2));
@@ -157,8 +157,8 @@ bool ValidateVpk(const std::filesystem::path &path, std::string &error)
         {
             if (offset + preload > tree_span.size())
             {
-                error = "VPK preload exceeds tree: " + path.string();
-                return false;
+                return Fail(ErrorKind::InvalidArgument,
+                            "VPK preload exceeds tree: " + path.string());
             }
             offset += preload;
         }
@@ -169,14 +169,15 @@ bool ValidateVpk(const std::filesystem::path &path, std::string &error)
             const std::uint64_t end_entry = begin + entry_length;
             if (end_entry < begin || end_entry > file_size)
             {
-                error = "VPK embedded file exceeds archive: " + path.string();
-                return false;
+                return Fail(ErrorKind::InvalidArgument,
+                            "VPK embedded file exceeds archive: " +
+                                path.string());
             }
         }
     }
 
-    error = "VPK directory tree missing terminator: " + path.string();
-    return false;
+    return Fail(ErrorKind::InvalidArgument,
+                "VPK directory tree missing terminator: " + path.string());
 }
 
 } // namespace bucket_sync

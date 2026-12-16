@@ -1,8 +1,8 @@
 #pragma once
 
 #include "bucket_sync/async.h"
-#include "bucket_sync/remote/json_support.h"
-#include "bucket_sync/remote/steam_details.h"
+#include "json_support.h"
+#include "steam_details.h"
 #include "bucket_sync/result.h"
 
 #include <cstdint>

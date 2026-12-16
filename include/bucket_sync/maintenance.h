@@ -69,16 +69,10 @@ struct PrunePlan
     const CleanPlan &plan, OwnershipUnitOfWork &ownership,
     const std::function<bool(std::string_view)> &still_configured = {});
 
-// Prunes final targets for configured entries. File targets are exact; archive
-// and remote collection targets delete only manifest-owned objects.
+// Prunes final targets for enabled entries (sync = true). File targets are
+// exact; archive and remote collection targets delete only manifest-owned
+// objects. Disabled entries are never pruned.
 [[nodiscard]] MaintenanceReport ExecutePrune(
     const PrunePlan &plan, OwnershipUnitOfWork &ownership);
-
-[[nodiscard]] MaintenanceReport CleanupPartialFilesReport(
-    const SyncConfig &config,
-    const std::function<bool(std::string_view)> &still_configured = {});
-
-[[nodiscard]] MaintenanceReport PruneDownloadedFilesReport(
-    const SyncConfig &config);
 
 } // namespace bucket_sync

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "bucket_sync/async.h"
+#include "bucket_sync/clock.h"
 #include "bucket_sync/config.h"
 #include "bucket_sync/download/job.h"
 #include "bucket_sync/download/target_policy.h"
@@ -35,13 +36,16 @@ public:
         RemoteResolver *resolver = nullptr;
         LogFn log;
         bool unlimited_retry = false;
+        const Clock &clock = SystemClockRef();
     };
 
     explicit JobBuilder(Context context);
 
-    [[nodiscard]] bool Build(std::vector<DownloadJob> &items, std::string &error);
+    [[nodiscard]] Result<void> Build(std::vector<DownloadJob> &items);
 
 private:
+    [[nodiscard]] bool BuildImpl(std::vector<DownloadJob> &items,
+                                 std::string &error);
     [[nodiscard]] bool ArchiveTreeCurrent(const SyncEntry &entry,
                                           std::string_view state_key,
                                           std::uint64_t source_size,

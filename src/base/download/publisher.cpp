@@ -1,11 +1,11 @@
-#include "bucket_sync/download/publisher.h"
+#include "publisher.h"
 
 #include "bucket_sync/archive_manifest.h"
 #include "bucket_sync/download/target_policy.h"
-#include "bucket_sync/fsync.h"
+#include "fsync.h"
 #include "bucket_sync/platform/file_io.h"
 #include "bucket_sync/sha256.h"
-#include "bucket_sync/vpk.h"
+#include "vpk.h"
 
 #include <set>
 
@@ -217,11 +217,11 @@ bool ValidateStagedVpks(const std::filesystem::path &staging,
         if (!std::filesystem::is_regular_file(status) ||
             (extension != ".vpk" && extension != ".VPK"))
             continue;
-        std::string vpk_error;
-        if (!ValidateVpk(path, vpk_error))
+        Result<void> valid = ValidateVpk(path);
+        if (!valid)
         {
             error = "VPK validation failed for " + PathString(path) + ": " +
-                    vpk_error;
+                    valid.error().Format();
             return false;
         }
     }
@@ -265,8 +265,12 @@ bool PublishExtracted(const std::filesystem::path &staging,
         }
         // Directory entries below staging must be durable before the rename
         // makes the tree visible.
-        if (!FsyncTree(staging, error))
+        Result<void> synced = FsyncTree(staging);
+        if (!synced)
+        {
+            error = synced.error().message;
             return false;
+        }
         std::filesystem::rename(staging, target, ec);
         if (ec)
         {
@@ -274,8 +278,12 @@ bool PublishExtracted(const std::filesystem::path &staging,
             return false;
         }
         // Persist the namespace entry before reporting the target as published.
-        if (!FsyncDirectory(target, error))
+        synced = FsyncDirectory(target);
+        if (!synced)
+        {
+            error = synced.error().message;
             return false;
+        }
         return true;
     }
 
@@ -355,8 +363,10 @@ bool PublishExtracted(const std::filesystem::path &staging,
 
     // Persist the merged tree's internal directory entries before exposing it
     // via RENAME_EXCHANGE.
-    if (!FsyncTree(merge, error))
+    Result<void> synced = FsyncTree(merge);
+    if (!synced)
     {
+        error = synced.error().message;
         std::filesystem::remove_all(merge, ec);
         return false;
     }
@@ -367,8 +377,12 @@ bool PublishExtracted(const std::filesystem::path &staging,
     }
     // The exchange is atomic in the namespace, but not durable until the
     // containing directory is fsynced.
-    if (!FsyncDirectory(target, error))
+    synced = FsyncDirectory(target);
+    if (!synced)
+    {
+        error = synced.error().message;
         return false;
+    }
 
     // `merge` now holds the old target; removing it is best effort because the
     // new target is already fully published and atomic.
@@ -512,8 +526,10 @@ bool PublishMergedTree(const std::filesystem::path &target,
         }
     }
 
-    if (!FsyncTree(merge, error))
+    Result<void> synced = FsyncTree(merge);
+    if (!synced)
     {
+        error = synced.error().message;
         std::filesystem::remove_all(merge, ec);
         return false;
     }
@@ -527,8 +543,12 @@ bool PublishMergedTree(const std::filesystem::path &target,
                     ec.message();
             return false;
         }
-        if (!FsyncDirectory(target, error))
+        synced = FsyncDirectory(target);
+        if (!synced)
+        {
+            error = synced.error().message;
             return false;
+        }
     }
     else
     {
@@ -537,8 +557,12 @@ bool PublishMergedTree(const std::filesystem::path &target,
             std::filesystem::remove_all(merge, ec);
             return false;
         }
-        if (!FsyncDirectory(target, error))
+        synced = FsyncDirectory(target);
+        if (!synced)
+        {
+            error = synced.error().message;
             return false;
+        }
         std::filesystem::remove_all(merge, ec);
     }
 

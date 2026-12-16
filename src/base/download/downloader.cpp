@@ -1,19 +1,18 @@
 #include "bucket_sync/downloader.h"
 #include "bucket_sync/archive_manifest.h"
 #include "bucket_sync/download/archive_downloader.h"
-#include "bucket_sync/download/archive_sink.h"
+#include "archive_sink.h"
 #include "bucket_sync/download/file_downloader.h"
-#include "bucket_sync/download/file_sink.h"
+#include "file_sink.h"
 #include "bucket_sync/download/job_builder.h"
-#include "bucket_sync/download/publisher.h"
-#include "bucket_sync/download/resume_store.h"
-#include "bucket_sync/download/retry.h"
-#include "bucket_sync/download/sequential.h"
-#include "bucket_sync/unique_fd.h"
+#include "publisher.h"
+#include "resume_store.h"
+#include "retry.h"
+#include "sequential.h"
 #ifdef BUCKET_ARCHIVE_ENABLED
 #include "bucket_sync/archive.h"
 #endif
-#include "bucket_sync/vpk.h"
+#include "vpk.h"
 #include "bucket_sync/memory.h"
 
 #include "bucket_sync/sha256.h"
@@ -68,10 +67,10 @@ public:
     {
         if (size_)
             return *size_;
-        ObjectInfo info;
-        std::string error;
-        if (!backend_.Stat(key_, info, error))
-            return Fail(error.empty() ? "stat failed" : error);
+        Result<ObjectInfo> measured = backend_.Stat(key_);
+        if (!measured)
+            return tl::make_unexpected(measured.error());
+        const ObjectInfo &info = *measured;
         std::string identity;
         if (!info.etag.empty())
             identity = "etag:" + info.etag;
@@ -89,21 +88,12 @@ public:
     [[nodiscard]] Result<void> ReadRange(std::uint64_t offset,
                                          std::span<std::byte> out) override
     {
-        std::string error;
-        if (!backend_.ReadRange(key_, offset, out, error))
-            return Fail(error.empty() ? "range read failed" : error);
-        return {};
+        return backend_.ReadRange(key_, offset, out);
     }
 
-    [[nodiscard]] std::unique_ptr<ByteStream>
-    OpenStream(std::string *error) override
+    [[nodiscard]] Result<std::unique_ptr<ByteStream>> OpenStream() override
     {
-        std::string backend_error;
-        std::unique_ptr<ByteStream> stream =
-            backend_.OpenReader(key_, tuning_, backend_error);
-        if (!stream && error != nullptr)
-            *error = backend_error;
-        return stream;
+        return backend_.OpenReader(key_, tuning_);
     }
 
 private:
@@ -121,14 +111,13 @@ ChunkedDownloader::ChunkedDownloader(StorageBackend &backend, const SyncConfig &
                                      const CancellationToken &token, LogFn logger,
                                      bool unlimited_retry,
                                      RemoteResolver *resolver,
-                                     OwnershipRepository ownership)
+                                     OwnershipRepository ownership,
+                                     const Clock &clock)
     : backend_(backend), config_(config), targets_(config),
-      ownership_(ownership.HasPath()
-                     ? std::move(ownership)
-                     : OwnershipRepository(config.options.state_path)),
+      ownership_(std::move(ownership)),
       state_(ownership_.StatePath()),
       progress_(progress), token_(token), logger_(std::move(logger)),
-      unlimited_retry_(unlimited_retry), resolver_(resolver)
+      unlimited_retry_(unlimited_retry), resolver_(resolver), clock_(clock)
 {
 }
 
@@ -306,9 +295,16 @@ bool ChunkedDownloader::BuildDownloadJobs(std::vector<DownloadJob> &items,
         .resolver = resolver_,
         .log = [this](std::string_view message) { Log(message); },
         .unlimited_retry = unlimited_retry_,
+        .clock = clock_,
     };
     JobBuilder builder(std::move(context));
-    return builder.Build(items, error);
+    Result<void> built = builder.Build(items);
+    if (!built)
+    {
+        error = built.error().Format();
+        return false;
+    }
+    return true;
 }
 
 bool ChunkedDownloader::SizeWithRetry(ByteSource &source, std::uint64_t &size,
@@ -324,19 +320,20 @@ bool ChunkedDownloader::SizeWithRetry(ByteSource &source, std::uint64_t &size,
             return false;
         }
 
-        const auto started = std::chrono::steady_clock::now();
+        const auto started = clock_.Now();
         Result<std::uint64_t> measured = source.Size();
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now() - started);
+            clock_.Now() - started);
         if (measured)
         {
             size = *measured;
             return true;
         }
-        std::string message = measured.error().message;
+        const Error &failure = measured.error();
+        std::string message = failure.message;
         // Same policy as the old Stat loop: normal runs fail immediately,
         // forced runs retry unless the error is permanent.
-        if (!unlimited_retry_ || IsUnrecoverableError(message))
+        if (!unlimited_retry_ || IsUnrecoverableError(failure))
         {
             error = std::move(message);
             return false;
@@ -352,7 +349,7 @@ bool ChunkedDownloader::SizeWithRetry(ByteSource &source, std::uint64_t &size,
         Log("size retry source=" + std::string(source.Name()) + " attempt=" +
             std::to_string(attempt + 1) + " ms=" + std::to_string(backoff) +
             " err=" + message + " elapsed_ms=" + std::to_string(elapsed.count()));
-        SleepUnlessCancelled(token_, backoff);
+        SleepUnlessCancelled(token_, backoff, clock_);
         ++attempt;
     }
 }
@@ -366,20 +363,31 @@ bool ChunkedDownloader::DownloadWork(const DownloadJob &item, std::uint64_t inde
         ArchiveDownloader::Context archive_context{
             .options = config_.options,
             .state = state_,
-            .ownership = &ownership_,
+            .ownership = ownership_,
             .targets = targets_,
             .progress = progress_,
             .token = token_,
             .read_range =
                 [this](ByteSource &source, std::uint64_t offset,
-                       std::span<std::byte> out, std::string &read_error) {
-                    return ReadRangeWithRetry(source, offset, out, read_error);
-                },
+                       std::span<std::byte> out) -> Result<void> {
+                std::string read_error;
+                if (!ReadRangeWithRetry(source, offset, out, read_error))
+                    return Fail(read_error.empty() ? "range read failed"
+                                                   : read_error);
+                return {};
+            },
             .log = [this](std::string_view message) { Log(message); },
             .unlimited_retry = unlimited_retry_,
+            .clock = clock_,
         };
         ArchiveDownloader downloader(std::move(archive_context));
-        return downloader.Run(item, index, error);
+        Result<void> run = downloader.Run(item, index);
+        if (!run)
+        {
+            error = run.error().message;
+            return false;
+        }
+        return true;
 #else
         error = "archive extraction requested but the archive stack is not built";
         return false;
@@ -389,20 +397,22 @@ bool ChunkedDownloader::DownloadWork(const DownloadJob &item, std::uint64_t inde
     FileDownloader::Context context{
         .options = config_.options,
         .state = state_,
-        .ownership = &ownership_,
+        .ownership = ownership_,
         .targets = targets_,
         .progress = progress_,
         .token = token_,
-        .read_range =
-            [this](ByteSource &source, std::uint64_t offset,
-                   std::span<std::byte> out, std::string &read_error) {
-                return ReadRangeWithRetry(source, offset, out, read_error);
-            },
         .log = [this](std::string_view message) { Log(message); },
         .unlimited_retry = unlimited_retry_,
+        .clock = clock_,
     };
     FileDownloader downloader(std::move(context));
-    return downloader.Run(item, index, error);
+    Result<void> run = downloader.Run(item, index);
+    if (!run)
+    {
+        error = run.error().message;
+        return false;
+    }
+    return true;
 }
 bool ChunkedDownloader::DownloadArchiveGroup(
     const std::filesystem::path &target,
@@ -433,15 +443,19 @@ bool ChunkedDownloader::DownloadArchiveGroup(
     ArchiveDownloader::Context archive_context{
         .options = config_.options,
         .state = state_,
-        .ownership = &ownership_,
+        .ownership = ownership_,
         .targets = targets_,
         .progress = progress_,
         .token = token_,
         .read_range =
             [this](ByteSource &source, std::uint64_t offset,
-                   std::span<std::byte> out, std::string &read_error) {
-                return ReadRangeWithRetry(source, offset, out, read_error);
-            },
+                   std::span<std::byte> out) -> Result<void> {
+            std::string read_error;
+            if (!ReadRangeWithRetry(source, offset, out, read_error))
+                return Fail(read_error.empty() ? "range read failed"
+                                               : read_error);
+            return {};
+        },
         .log = [this](std::string_view message) { Log(message); },
         .unlimited_retry = unlimited_retry_,
     };
@@ -462,10 +476,12 @@ bool ChunkedDownloader::DownloadArchiveGroup(
             group_root / std::to_string(member.index);
         ArchiveDownloader downloader(archive_context);
         ArchiveDownloader::StagedArchive result;
-        if (!downloader.RunStaged(*member.job, member.index, staging, result,
-                                  error))
+        Result<void> staged_result =
+            downloader.RunStaged(*member.job, member.index, staging, result);
+        if (!staged_result)
         {
             cleanup();
+            error = staged_result.error().message;
             return false;
         }
         overlays.push_back(result.staging);
@@ -493,7 +509,7 @@ bool ChunkedDownloader::DownloadArchiveGroup(
     const TargetGeneration generation =
         AssignArchiveGeneration(manifest_entries);
     if (!staged.empty() &&
-        !WriteArchiveGenerationMarker(staged.front().staging, generation,
+        !WriteArchiveGenerationMarker(staged.front().staging, generation.View(),
                                       error))
     {
         cleanup();
@@ -529,7 +545,9 @@ bool ChunkedDownloader::DownloadArchiveGroup(
             auto record = MakeArchiveManifestEntry(
                 item.state_key, item.size, item.identity, item.files);
             record.target_generation = generation;
-            state_.UpdateArchive(targets_.state_key(target), item.state_key,
+            state_.UpdateArchive(
+                std::string(targets_.state_key(target).View()),
+                item.state_key,
                                  std::move(record));
         }
         Result<void> saved = ownership_.SaveState(state_);
@@ -556,7 +574,7 @@ bool ChunkedDownloader::ReadRangeWithRetry(ByteSource &source,
 {
     const SyncOptions &options = config_.options;
     const unsigned attempts = options.download.retries + 1;
-    const auto retry_deadline = std::chrono::steady_clock::now() +
+    const auto retry_deadline = clock_.Now() +
                                 std::chrono::seconds(options.download.retry_budget_seconds);
     unsigned attempt = 0;
     std::string last_error;
@@ -572,16 +590,17 @@ bool ChunkedDownloader::ReadRangeWithRetry(ByteSource &source,
             if (attempt >= attempts)
                 break;
             if (options.download.retry_budget_seconds > 0 &&
-                std::chrono::steady_clock::now() >= retry_deadline)
+                clock_.Now() >= retry_deadline)
                 break;
         }
 
         const Result<void> read = source.ReadRange(offset, out);
         if (read)
             return true;
-        const std::string read_error = read.error().message;
+        const Error &failure = read.error();
+        const std::string read_error = failure.message;
         last_error = read_error;
-        if (IsUnrecoverableError(read_error))
+        if (IsUnrecoverableError(failure))
         {
             error = read_error;
             return false;
@@ -615,11 +634,11 @@ bool ChunkedDownloader::ReadRangeWithRetry(ByteSource &source,
         if (backoff == 0)
             backoff = 1;
         if (!unlimited_retry_ && options.download.retry_budget_seconds > 0 &&
-            std::chrono::steady_clock::now() +
+            clock_.Now() +
                     std::chrono::milliseconds(backoff) >=
                 retry_deadline)
             break;
-        SleepUnlessCancelled(token_, backoff);
+        SleepUnlessCancelled(token_, backoff, clock_);
         ++attempt;
     }
     if (last_error.empty())

@@ -1,4 +1,4 @@
-#include "bucket_sync/download/file_sink.h"
+#include "file_sink.h"
 
 #include <algorithm>
 #include <cstring>

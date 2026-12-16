@@ -7,9 +7,10 @@ int main()
 {
     bucket_sync::StorageConfig unsupported;
     unsupported.type = "ftp";
-    std::string error;
-    auto backend = bucket_sync::CreateBackend(unsupported, error);
-    if (backend != nullptr || error.empty())
+    auto backend = bucket_sync::CreateBackend(unsupported);
+    if (backend || backend.error().message.find("unsupported") ==
+                       std::string::npos ||
+        backend.error().kind != bucket_sync::ErrorKind::InvalidArgument)
     {
         std::cerr << "FAIL: unsupported backend accepted\n";
         return 1;

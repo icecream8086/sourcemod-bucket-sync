@@ -1,8 +1,8 @@
 #pragma once
 
 #include "bucket_sync/async.h"
+#include "bucket_sync/event_sink.h"
 #include "bucket_sync/extension/config_store.h"
-#include "bucket_sync/extension/diagnostics.h"
 #include "bucket_sync/extension/run_controller.h"
 #include "bucket_sync/extension/sync_dependencies.h"
 
@@ -17,17 +17,20 @@ class MaintenanceService
 {
 public:
     MaintenanceService(ConfigStore &config, RunController &runs,
-                       Diagnostics &diagnostics,
+                       EventSink &events,
                        SyncDependencies::OwnershipFactory ownership_factory);
 
-    int Clean(WorkerPool &pool, std::string filter = {});
-    int Prune(WorkerPool &pool, std::string filter = {});
-    int ResetConf(WorkerPool &pool);
+    int Clean(TaskExecutor &pool, std::string filter = {});
+    int Prune(TaskExecutor &pool, std::string filter = {});
+    int ResetConf(TaskExecutor &pool);
 
 private:
+    void Log(EventLevel level, std::string message);
+    void PublishReport(const MaintenanceReport &report);
+
     ConfigStore &config_;
     RunController &runs_;
-    Diagnostics &diagnostics_;
+    EventSink &events_;
     SyncDependencies::OwnershipFactory ownership_factory_;
 };
 

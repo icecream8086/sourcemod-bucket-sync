@@ -1,7 +1,7 @@
 # Architecture
 
-The post-refactor boundary review and remaining debt are tracked in
-[ARCHITECTURE-ROUND2.md](ARCHITECTURE-ROUND2.md).
+The latest boundary review is in [ARCHITECTURE-ROUND3.md](ARCHITECTURE-ROUND3.md);
+the previous round is [ARCHITECTURE-ROUND2.md](ARCHITECTURE-ROUND2.md).
 
 ## Components
 
@@ -53,7 +53,7 @@ sequenceDiagram
     participant Storage as R2/S3/WebDAV
     participant Disk
 
-    Console->>Extension: sync / sync map
+    Console->>Extension: sync start / sync start --selector
     Extension->>Worker: queue event (non-blocking)
     Worker->>Worker: reload bucket_sync.toml + sync_map.toml
     Worker->>Storage: Stat selected objects

@@ -20,6 +20,7 @@ enum class ErrorKind : std::uint8_t
     Cancelled,
     Io,
     Internal,
+    RateLimited,
 };
 
 struct Error
@@ -48,6 +49,11 @@ using Result = tl::expected<T, Error>;
 {
     return tl::make_unexpected(
         Error{std::move(message), line, column, ErrorKind::Other});
+}
+
+[[nodiscard]] inline tl::unexpected<Error> Fail(Error error)
+{
+    return tl::make_unexpected(std::move(error));
 }
 
 [[nodiscard]] inline tl::unexpected<Error> Fail(ErrorKind kind,

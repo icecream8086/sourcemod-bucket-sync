@@ -1,5 +1,5 @@
 #include "bucket_sync/extension/config_store.h"
-#include "bucket_sync/runtime_paths.h"
+#include "bucket_sync/extension/runtime_paths.h"
 
 #include <filesystem>
 #include <fstream>

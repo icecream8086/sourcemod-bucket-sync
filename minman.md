@@ -32,7 +32,7 @@ flowchart LR
 ## What it guarantees
 
 - only one sync run at a time;
-- no downloads while real players are connected (unless `sync force`);
+- no downloads while real players are connected (unless `sync start --force`);
 - resumable chunks with per-chunk SHA-256;
 - full-file SHA-256 and VPK structure validation before replacing a map;
 - idempotent state: an unchanged target is skipped;
@@ -83,9 +83,9 @@ flowchart LR
 
 ```text
 sync                          sync everything when empty
-sync map c1m1_hotel.vpk       sync one map
+sync start -- c1m1_hotel.vpk  sync one map
 sync status                   two progress bars + per-entry state
-sync watch status             poll every 2s
+sync status --watch           poll every 2s
 sync cancel                   stop, keep partial files
 sync prune c1m1_hotel.vpk     remove the local target by dest
 sync help                     command contract

@@ -3,6 +3,15 @@
 > 2026-12-06 注：本模型覆盖 2026-12-02 的 CLI 契约。延迟线（`idle_seconds`）、
 > forced 运行、`sm_sync force` 拒绝尚未进入 `impl_action()`；实现跟进时
 > 必须同步更新本模型与 `verify/verify_sync_cli_matrix.py`。
+>
+> 2026-12-19 注：Round 3 已把 canonical 命令收敛为 `sync start [--force] [--] [selector]`、
+> `sync status [--watch] [--] [selector]`、`sync watch [stop]`、`sync cancel`、
+> `sync clean [--] [selector]`、`sync prune [--] [dest]`、`sync reload` 和
+> `sync resetconf yes do as i say`；旧拼写仅作为兼容输入保留。
+> `verify_sync_cli.py` 与 `verify_sync_cli_matrix.py` 已同步到新语法：覆盖
+> canonical/兼容动作映射、`--force` 与 selector 的正交组合、`--` 终止符、
+> `status --watch` 互斥、watch 兼容归一化、resetconf 精确门槛和无参命令尾参拒绝。
+> 覆盖是抽象语法/分支模型，不替代 SourcePawn 编译器对插件本体的检查。
 
 对象：`plugins/bucket_sync.sp` 的 `HandleSync` 分派，契约来源
 `docs/COMMANDS.md`。模型：`verify/verify_sync_cli.py`，共享检查壳：

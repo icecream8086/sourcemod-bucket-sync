@@ -1,5 +1,5 @@
 #include "bucket_sync/state_store.h"
-#include "bucket_sync/fsync.h"
+#include "fsync.h"
 
 #include <json.hpp>
 
@@ -165,16 +165,24 @@ bool StateStore::Save(std::string &error) const
         }
     }
     std::error_code ec;
-    if (!FsyncFile(temp, error))
+    Result<void> synced = FsyncFile(temp);
+    if (!synced)
+    {
+        error = synced.error().message;
         return false;
+    }
     std::filesystem::rename(temp, path_, ec);
     if (ec)
     {
         error = "cannot replace state: " + ec.message();
         return false;
     }
-    if (!FsyncDirectory(path_, error))
+    synced = FsyncDirectory(path_);
+    if (!synced)
+    {
+        error = synced.error().message;
         return false;
+    }
     return true;
 }
 

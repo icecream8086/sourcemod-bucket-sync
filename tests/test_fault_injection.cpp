@@ -19,6 +19,7 @@
 
 #include "fake_http.h"
 #include "fake_resolver.h"
+#include "maintenance_test_helpers.h"
 
 #ifdef BUCKET_ARCHIVE_ENABLED
 #include <archive.h>
@@ -50,6 +51,11 @@ namespace fs = std::filesystem;
 using namespace bucket_sync;
 
 int g_failures = 0;
+
+OwnershipRepository TestOwnership(const SyncConfig &config)
+{
+    return OwnershipRepository(config.options.state_path);
+}
 
 void Check(bool condition, std::string_view what)
 {
@@ -140,29 +146,23 @@ class FakeBackend final : public StorageBackend
 public:
     std::map<std::string, std::string> objects;
 
-    bool Stat(std::string_view key, ObjectInfo &info,
-              std::string &error) override
+    Result<ObjectInfo> Stat(std::string_view key) override
     {
         const auto it = objects.find(std::string(key));
         if (it == objects.end())
-        {
-            error = "not found";
-            return false;
-        }
+            return Fail("not found");
+        ObjectInfo info;
         info.size = it->second.size();
         info.etag = std::to_string(std::hash<std::string>{}(it->second));
-        return true;
+        return info;
     }
 
-    bool ReadRange(std::string_view key, std::uint64_t offset,
-                   std::span<std::byte> out, std::string &error) override
+    Result<void> ReadRange(std::string_view key, std::uint64_t offset,
+                           std::span<std::byte> out) override
     {
         const auto it = objects.find(std::string(key));
         if (it == objects.end() || offset + out.size() > it->second.size())
-        {
-            error = "range not found";
-            return false;
-        }
+            return Fail("range not found");
         const auto source =
             std::span(it->second).subspan(static_cast<std::size_t>(offset),
                                           out.size());
@@ -171,7 +171,7 @@ public:
                            return static_cast<std::byte>(
                                static_cast<unsigned char>(c));
                        });
-        return true;
+        return {};
     }
 };
 
@@ -182,17 +182,16 @@ class CountingBackend final : public StorageBackend
 public:
     explicit CountingBackend(FakeBackend &inner) : inner_(inner) {}
 
-    bool Stat(std::string_view key, ObjectInfo &info,
-              std::string &error) override
+    Result<ObjectInfo> Stat(std::string_view key) override
     {
-        return inner_.Stat(key, info, error);
+        return inner_.Stat(key);
     }
 
-    bool ReadRange(std::string_view key, std::uint64_t offset,
-                   std::span<std::byte> out, std::string &error) override
+    Result<void> ReadRange(std::string_view key, std::uint64_t offset,
+                           std::span<std::byte> out) override
     {
         offsets_.push_back(offset);
-        return inner_.ReadRange(key, offset, out, error);
+        return inner_.ReadRange(key, offset, out);
     }
 
     [[nodiscard]] const std::vector<std::uint64_t> &Offsets() const
@@ -217,19 +216,18 @@ public:
     {
     }
 
-    bool Stat(std::string_view key, ObjectInfo &info,
-              std::string &error) override
+    Result<ObjectInfo> Stat(std::string_view key) override
     {
-        return inner_.Stat(key, info, error);
+        return inner_.Stat(key);
     }
 
-    bool ReadRange(std::string_view key, std::uint64_t offset,
-                   std::span<std::byte> out, std::string &error) override
+    Result<void> ReadRange(std::string_view key, std::uint64_t offset,
+                           std::span<std::byte> out) override
     {
         ++calls_;
         if (calls_ == cancel_call_)
             token_.RequestCancel();
-        return inner_.ReadRange(key, offset, out, error);
+        return inner_.ReadRange(key, offset, out);
     }
 
 private:
@@ -455,7 +453,7 @@ Result<void> RunDownloader(StorageBackend &backend, const SyncConfig &config,
                            RemoteResolver *resolver)
 {
     ChunkedDownloader downloader(backend, config, progress, token, {}, forced,
-                                 resolver);
+                                 resolver, TestOwnership(config));
     return downloader.Run();
 }
 
@@ -1362,7 +1360,8 @@ void TestDuplicateTargetEntries()
 
     ProgressTracker progress;
     CancellationToken token;
-    ChunkedDownloader downloader(backend, config, progress, token);
+    ChunkedDownloader downloader(backend, config, progress, token, {}, false,
+                                 nullptr, TestOwnership(config));
     const auto result = downloader.Run();
     Check(!result.has_value(), "dup-target: run fails");
     if (!result)

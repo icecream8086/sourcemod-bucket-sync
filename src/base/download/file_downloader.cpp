@@ -1,14 +1,13 @@
 #include "bucket_sync/download/file_downloader.h"
 
-#include "bucket_sync/download/resume_store.h"
-#include "bucket_sync/download/retry.h"
-#include "bucket_sync/fsync.h"
+#include "resume_store.h"
+#include "retry.h"
+#include "fsync.h"
 #include "bucket_sync/guarded_task.h"
 #include "bucket_sync/ownership_repository.h"
 #include "bucket_sync/platform/file_io.h"
 #include "bucket_sync/sha256.h"
-#include "bucket_sync/unique_fd.h"
-#include "bucket_sync/vpk.h"
+#include "vpk.h"
 
 #include <algorithm>
 #include <atomic>
@@ -39,8 +38,16 @@ void FileDownloader::Log(std::string_view message) const
         context_.log(message);
 }
 
-bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
-                         std::string &error)
+Result<void> FileDownloader::Run(const DownloadJob &item, std::uint64_t index)
+{
+    std::string error;
+    if (!RunImpl(item, index, error))
+        return Fail(error.empty() ? "file download failed" : error);
+    return {};
+}
+
+bool FileDownloader::RunImpl(const DownloadJob &item, std::uint64_t index,
+                             std::string &error)
 {
     if (item.extract != ExtractMode::None)
     {
@@ -70,8 +77,8 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
     }
     const std::uint64_t size = *measured_size;
 
-    context_.progress.FileStarted(index, size);
-    const auto file_start = std::chrono::steady_clock::now();
+    context_.progress.FileStarted(index, size, item.display_key);
+    const auto file_start = context_.clock.Now();
     Log(std::string("file start key=") + key + " dest=" + PathString(target) +
         " mode=" + (item.renamed ? "rename" : "overwrite") +
         " size=" + std::to_string(size) +
@@ -84,7 +91,8 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
         const std::string existing = Sha256::FileHex(PathString(target), hash_error);
         if (hash_error.empty())
         {
-            const std::string dest_key = context_.targets.state_key(target);
+            const std::string dest_key =
+                std::string(context_.targets.state_key(target).View());
             const bool expected_match = item.sha256 && existing == *item.sha256;
             bool migrated = false;
             const bool state_match =
@@ -94,10 +102,7 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
             if (state_match && migrated)
             {
                 Result<void> saved =
-                    context_.ownership
-                        ? context_.ownership->SaveState(context_.state)
-                        : OwnershipRepository(context_.options.state_path)
-                              .SaveState(context_.state);
+                    context_.ownership.SaveState(context_.state);
                 if (!saved)
                     Log("state migration save failed: " +
                         saved.error().Format());
@@ -129,7 +134,7 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
                 opened.error().Format();
         return false;
     }
-    UniqueFd fd = std::move(*opened);
+    platform::FileHandle fd = std::move(*opened);
     if (!platform::Truncate(fd, size))
     {
         error = "cannot size temp file: " + PathString(part);
@@ -229,7 +234,7 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
     std::atomic<std::uint64_t> last_progress_ns{
         static_cast<std::uint64_t>(
             std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now().time_since_epoch())
+                context_.clock.Now().time_since_epoch())
                 .count())};
     std::atomic<bool> finished{false};
 
@@ -268,15 +273,16 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
                     return;
                 buffer = buffers.TryAcquire();
                 if (!buffer)
-                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                    context_.clock.SleepFor(std::chrono::milliseconds(1));
             }
 
             const std::uint64_t offset = chunk * chunk_size;
             const std::uint64_t length = std::min(chunk_size, size - offset);
             std::string read_error;
+            Error read_failure;
             bool read_ok = false;
             const unsigned attempts = options.download.retries + 1;
-            const auto retry_started = std::chrono::steady_clock::now();
+            const auto retry_started = context_.clock.Now();
             const auto retry_deadline = retry_started +
                 std::chrono::seconds(options.download.retry_budget_seconds);
             unsigned attempt = 0;
@@ -289,19 +295,23 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
                     if (attempt >= attempts)
                         break;
                     if (options.download.retry_budget_seconds > 0 &&
-                        std::chrono::steady_clock::now() >= retry_deadline)
+                        context_.clock.Now() >= retry_deadline)
                         break;
                 }
-                const auto chunk_start = std::chrono::steady_clock::now();
+                const auto chunk_start = context_.clock.Now();
                 read_error.clear();
+                read_failure = {};
                 const Result<void> read = item.source->ReadRange(
                     offset, buffer.bytes.first(
                                 static_cast<std::size_t>(length)));
                 read_ok = read.has_value();
                 if (!read_ok)
-                    read_error = read.error().message;
+                {
+                    read_failure = read.error();
+                    read_error = read_failure.message;
+                }
                 const auto chunk_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                    std::chrono::steady_clock::now() - chunk_start);
+                    context_.clock.Now() - chunk_start);
                 if (read_ok)
                 {
                     if (chunk_ms.count() >= static_cast<long long>(
@@ -321,7 +331,7 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
                     " attempt=" + std::to_string(attempt + 1) + attempt_label +
                     " ms=" + std::to_string(chunk_ms.count()) +
                     " err=" + read_error);
-                if (IsUnrecoverableError(read_error))
+                if (IsUnrecoverableError(read_failure))
                 {
                     Log("unrecoverable chunk error key=" + key +
                         " off=" + std::to_string(offset) + " err=" + read_error);
@@ -335,11 +345,12 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
                 if (backoff == 0)
                     backoff = 1; // never busy-loop on a zero backoff
                 if (!context_.unlimited_retry && options.download.retry_budget_seconds > 0 &&
-                    std::chrono::steady_clock::now() +
+                    context_.clock.Now() +
                             std::chrono::milliseconds(backoff) >=
                         retry_deadline)
                     break;
-                SleepUnlessCancelled(context_.token, backoff);
+                SleepUnlessCancelled(context_.token, backoff,
+                                     context_.clock);
                 ++attempt;
             }
 
@@ -348,7 +359,7 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
                 buffers.Release(buffer);
                 if (context_.token.IsCancelled())
                     return;
-                if (IsUnrecoverableError(read_error))
+                if (IsUnrecoverableError(read_failure))
                 {
                     std::lock_guard lock(error_mutex);
                     if (thread_error.empty())
@@ -378,7 +389,7 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
                 continue;
             }
 
-            const auto write_started = std::chrono::steady_clock::now();
+            const auto write_started = context_.clock.Now();
             const std::span<std::byte> write_buffer =
                 buffer.bytes.first(static_cast<std::size_t>(length));
             const auto write_result =
@@ -396,7 +407,7 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
                 return;
             }
             const auto write_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - write_started);
+                context_.clock.Now() - write_started);
             if (write_ms.count() >= 1000)
                 Log("slow write key=" + key + " off=" + std::to_string(offset) +
                     " ms=" + std::to_string(write_ms.count()));
@@ -415,7 +426,7 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
             last_progress_ns.store(
                 static_cast<std::uint64_t>(
                     std::chrono::duration_cast<std::chrono::nanoseconds>(
-                        std::chrono::steady_clock::now().time_since_epoch())
+                        context_.clock.Now().time_since_epoch())
                         .count()),
                 std::memory_order_relaxed);
             context_.progress.AddBytes(length);
@@ -425,7 +436,7 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
     auto persister_body = [&]() {
         DigestRecord record;
         std::vector<std::uint64_t> batch;
-        auto last_sync = std::chrono::steady_clock::now();
+        auto last_sync = context_.clock.Now();
         std::string persist_error;
         while (queue.Pop(record))
         {
@@ -439,7 +450,7 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
                 return;
             }
             batch.push_back(record.chunk);
-            const auto now = std::chrono::steady_clock::now();
+            const auto now = context_.clock.Now();
             if (batch.size() >= 64 || now - last_sync >= std::chrono::milliseconds(100))
             {
                 if (!digest_store.Sync(persist_error) || !platform::SyncFile(fd) ||
@@ -477,15 +488,15 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
     auto monitor_body = [&]() {
         const auto stall_ns =
             std::chrono::seconds(options.download.stall_seconds);
-        auto last_stall = std::chrono::steady_clock::now() -
+        auto last_stall = context_.clock.Now() -
                           std::chrono::seconds(options.download.stall_seconds);
         while (!finished.load(std::memory_order_relaxed))
         {
-            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            context_.clock.SleepFor(std::chrono::milliseconds(500));
             if (finished.load(std::memory_order_relaxed) || failed.load() ||
                 context_.token.IsCancelled())
                 break;
-            const auto now = std::chrono::steady_clock::now();
+            const auto now = context_.clock.Now();
             const auto last = std::chrono::steady_clock::time_point(
                 std::chrono::nanoseconds(static_cast<std::int64_t>(
                     last_progress_ns.load(std::memory_order_relaxed))));
@@ -565,12 +576,13 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
     const std::string ext = item.target.extension().string();
     if (ext == ".vpk" || ext == ".VPK")
     {
-        std::string vpk_error;
-        if (!ValidateVpk(part, vpk_error))
+        Result<void> valid = ValidateVpk(part);
+        if (!valid)
         {
             std::filesystem::remove(bitmap_path, ec);
             std::filesystem::remove(digest_path, ec);
-            error = "VPK validation failed for " + key + ": " + vpk_error;
+            error = "VPK validation failed for " + key + ": " +
+                    valid.error().Format();
             return false;
         }
     }
@@ -583,25 +595,27 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
     }
     // Rename is atomic in the namespace, but only durable after the parent
     // directory is fsynced.
-    if (!FsyncDirectory(target, error))
+    Result<void> synced = FsyncDirectory(target);
+    if (!synced)
+    {
+        error = synced.error().message;
         return false;
+    }
     std::filesystem::remove(bitmap_path, ec);
     std::filesystem::remove(digest_path, ec);
     std::filesystem::remove(durable_path, ec);
     if (context_.state.HasPath())
     {
-        context_.state.Update(context_.targets.state_key(target), item.state_key, size, actual_hash);
-        Result<void> saved =
-            context_.ownership
-                ? context_.ownership->SaveState(context_.state)
-                : OwnershipRepository(context_.options.state_path)
-                      .SaveState(context_.state);
+        context_.state.Update(
+            std::string(context_.targets.state_key(target).View()),
+            item.state_key, size, actual_hash);
+        Result<void> saved = context_.ownership.SaveState(context_.state);
         if (!saved)
             Log("state manifest save failed: " + saved.error().Format());
     }
     context_.progress.FileFinished();
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - file_start);
+        context_.clock.Now() - file_start);
     Log("file done key=" + key + " ms=" + std::to_string(elapsed.count()) +
         " bytes=" + std::to_string(size) +
         " MBps=" +

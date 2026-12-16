@@ -145,7 +145,8 @@ public:
             }
             // A 206 without Content-Range tells us the probe body length, not
             // the object size; accepting Content-Length here would cache 1 byte.
-            return Fail("http 206 without Content-Range for " + part_.url);
+            return Fail(ErrorKind::InvalidArgument,
+                        "http 206 without Content-Range for " + part_.url);
         }
         if (response->status == 200)
         {
@@ -158,7 +159,17 @@ public:
                 }
             }
         }
-        return Fail("cannot determine remote size for " + part_.url);
+        const long status = response->status;
+        const ErrorKind kind =
+            status == 404   ? ErrorKind::NotFound
+            : status == 401 || status == 403 ? ErrorKind::Permission
+            : status == 416 || (status >= 400 && status < 500 &&
+                                status != 408 && status != 429)
+                ? ErrorKind::InvalidArgument
+            : status == 429 ? ErrorKind::RateLimited
+            : status == 408 ? ErrorKind::Timeout
+                            : ErrorKind::Other;
+        return Fail(kind, "cannot determine remote size for " + part_.url);
     }
 
     [[nodiscard]] Result<void> ReadRange(std::uint64_t offset,
@@ -182,7 +193,8 @@ public:
         if (response->status == 206)
         {
             if (response->body.size() < out.size())
-                return Fail("http short range body for " + part_.url);
+                return Fail(ErrorKind::Io,
+                            "http short range body for " + part_.url);
             std::transform(response->body.begin(),
                            response->body.begin() +
                                static_cast<std::ptrdiff_t>(out.size()),
@@ -207,9 +219,11 @@ public:
         if (response->status == 200)
         {
             if (offset != 0)
-                return Fail("http server ignored Range for " + part_.url);
+                return Fail(ErrorKind::InvalidArgument,
+                            "http server ignored Range for " + part_.url);
             if (response->body.size() < out.size())
-                return Fail("http short body for " + part_.url);
+                return Fail(ErrorKind::Io,
+                            "http short body for " + part_.url);
             std::transform(response->body.begin(),
                            response->body.begin() +
                                static_cast<std::ptrdiff_t>(out.size()),
@@ -233,11 +247,22 @@ public:
         {
             // A short object (reported size too large) must fail, never be
             // treated as EOF with the caller's buffer left untouched.
-            return Fail("http 416 for " + part_.url);
+            return Fail(ErrorKind::InvalidArgument,
+                        "http 416 for " + part_.url);
         }
 
-        return Fail("http " + std::to_string(response->status) + " for " +
-                    part_.url);
+        const ErrorKind status_kind =
+            response->status == 404  ? ErrorKind::NotFound
+            : response->status == 401 || response->status == 403
+                ? ErrorKind::Permission
+            : response->status == 408 ? ErrorKind::Timeout
+            : response->status == 429 ? ErrorKind::RateLimited
+            : response->status >= 400 && response->status < 500
+                ? ErrorKind::InvalidArgument
+                : ErrorKind::Other;
+        return Fail(status_kind,
+                    "http " + std::to_string(response->status) + " for " +
+                        part_.url);
     }
 
 private:

@@ -1,6 +1,6 @@
 #include "bucket_sync/extension/status_view.h"
 
-#include "bucket_sync/progress_bar.h"
+#include "bucket_sync/extension/progress_bar.h"
 
 #include <algorithm>
 #include <cstdint>

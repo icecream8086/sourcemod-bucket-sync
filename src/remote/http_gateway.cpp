@@ -1,4 +1,4 @@
-#include "bucket_sync/remote/http_gateway.h"
+#include "http_gateway.h"
 
 #include <algorithm>
 #include <cctype>

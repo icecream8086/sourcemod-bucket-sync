@@ -1,4 +1,4 @@
-#include "bucket_sync/vpk.h"
+#include "vpk.h"
 
 #include <array>
 #include <cstdint>
@@ -73,10 +73,10 @@ int main()
     if (!Write(good, vpk))
         return 1;
 
-    std::string error;
-    if (!bucket_sync::ValidateVpk(good, error))
+    bucket_sync::Result<void> valid = bucket_sync::ValidateVpk(good);
+    if (!valid)
     {
-        std::cerr << "valid VPK rejected: " << error << "\n";
+        std::cerr << "valid VPK rejected: " << valid.error().Format() << "\n";
         return 1;
     }
 
@@ -87,7 +87,7 @@ int main()
     bad.pop_back();
     if (!Write(truncated, bad))
         return 1;
-    if (bucket_sync::ValidateVpk(truncated, error))
+    if (bucket_sync::ValidateVpk(truncated))
     {
         std::cerr << "truncated VPK accepted\n";
         return 1;
