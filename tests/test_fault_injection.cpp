@@ -2067,8 +2067,8 @@ void TestPruneRemoteDirectory()
     Check(WriteAll(dir / "addons/shared/unrelated.txt", "keep me"),
           "prune-remote: seed unrelated file");
 
-    std::string error;
-    const std::size_t removed = PruneDownloadedFiles(config, error);
+    const auto prune_report = PruneDownloadedFilesReport(config);
+    const std::size_t removed = prune_report.removed;
     Check(removed == 2, "prune-remote: removed exactly two recorded files");
     Check(!fs::exists(dir / "addons/shared/p1.bin"),
           "prune-remote: p1 removed");
@@ -2078,7 +2078,7 @@ void TestPruneRemoteDirectory()
           "prune-remote: unrelated file survives");
     Check(fs::exists(dir / "addons/shared"),
           "prune-remote: shared directory survives");
-    Check(!Contains(error, "cannot"),
+    Check(!Contains(prune_report.Summary(), "cannot"),
           "prune-remote: no removal error");
 
     StateStore state(config.options.state_path);
@@ -2112,15 +2112,16 @@ void TestCleanupExtractionEntries()
     Check(WriteAll(archive_temp, "partial archive"), "clean: seed .part");
     Check(WriteAll(archive_meta, "label\n1\n"), "clean: seed .part.meta");
 
-    std::string error;
-    const std::size_t removed = CleanupPartialFiles(config, error);
+    const auto clean_report = CleanupPartialFilesReport(config);
+    const std::size_t removed = clean_report.removed;
     Check(removed >= 3, "clean: removed staging, .part and .part.meta");
     Check(!fs::exists(staging), "clean: extraction staging removed");
     Check(!fs::exists(archive_temp), "clean: .part removed");
     Check(!fs::exists(archive_meta), "clean: .part.meta removed");
     Check(ReadAll(target / "keep.txt") == "keep",
           "clean: final target untouched");
-    Check(!Contains(error, "cannot"), "clean: no removal error");
+    Check(!Contains(clean_report.Summary(), "cannot"),
+          "clean: no removal error");
 }
 
 } // namespace

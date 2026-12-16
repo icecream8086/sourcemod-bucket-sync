@@ -61,8 +61,8 @@ bool StateStore::Load(std::string &error)
                 archive.identity = value.value("identity", std::string());
                 archive.managed_files =
                     value.value("managed_files", false);
-                archive.target_generation =
-                    value.value("target_generation", std::string());
+                archive.target_generation = TargetGeneration(
+                    value.value("target_generation", std::string()));
                 for (const auto &[relative, file] : value["files"].items())
                 {
                     if (!file.is_object())
@@ -143,7 +143,7 @@ bool StateStore::Save(std::string &error) const
                            {"size", archive.size},
                            {"identity", archive.identity},
                            {"managed_files", archive.managed_files},
-                           {"target_generation", archive.target_generation},
+                           {"target_generation", archive.target_generation.value},
                            {"files", std::move(files)}};
         }
         json["archives"][dest] = std::move(target);

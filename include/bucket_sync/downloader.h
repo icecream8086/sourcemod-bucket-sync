@@ -6,6 +6,7 @@
 #include "bucket_sync/download/job.h"
 #include "bucket_sync/download/target_policy.h"
 #include "bucket_sync/maintenance.h"
+#include "bucket_sync/ownership_repository.h"
 #include "bucket_sync/progress.h"
 #include "bucket_sync/remote.h"
 #include "bucket_sync/result.h"
@@ -39,7 +40,8 @@ public:
     ChunkedDownloader(StorageBackend &backend, const SyncConfig &config,
                       ProgressTracker &progress, const CancellationToken &token,
                       LogFn logger = {}, bool unlimited_retry = false,
-                      RemoteResolver *resolver = nullptr);
+                      RemoteResolver *resolver = nullptr,
+                      OwnershipRepository ownership = {});
 
     ChunkedDownloader(const ChunkedDownloader &) = delete;
     ChunkedDownloader &operator=(const ChunkedDownloader &) = delete;
@@ -68,12 +70,13 @@ private:
                                           std::span<std::byte> out,
                                           std::string &error);
     // Manifest identity of a work item: path relative to the sync root.
-    [[nodiscard]] std::string StateKeyFor(const std::filesystem::path &target) const;
+    [[nodiscard]] StateKey StateKeyFor(const std::filesystem::path &target) const;
     void Log(std::string_view message) const;
 
     StorageBackend &backend_;
     const SyncConfig &config_;
     TargetPolicy targets_;
+    OwnershipRepository ownership_;
     StateStore state_;
     ProgressTracker &progress_;
     const CancellationToken &token_;

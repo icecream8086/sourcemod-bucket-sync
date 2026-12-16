@@ -18,6 +18,8 @@
 namespace bucket_sync
 {
 
+class OwnershipRepository;
+
 // Archive-specific downloader: direct OpenDAL stream, ranged stream and
 // after-mode .part resume. Planning/publish stay outside; this class only owns
 // archive transfer, extraction staging and state commit.
@@ -32,6 +34,7 @@ public:
     {
         const SyncOptions &options;
         StateStore &state;
+        OwnershipRepository *ownership = nullptr;
         const TargetPolicy &targets;
         ProgressTracker &progress;
         const CancellationToken &token;
@@ -52,7 +55,7 @@ public:
         std::uint64_t size = 0;
         std::size_t entries = 0;
         bool manifest_ready = false;
-        std::string target_generation;
+        TargetGeneration target_generation;
         std::map<std::string, StateStore::ArchiveFile> files;
     };
 

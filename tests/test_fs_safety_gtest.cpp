@@ -24,6 +24,23 @@ namespace
 namespace fs = std::filesystem;
 using namespace bucket_sync;
 
+std::size_t PruneLegacyCompat(const SyncConfig &config, std::string &error)
+{
+    const MaintenanceReport report = PruneDownloadedFilesReport(config);
+    error = report.Summary();
+    return report.removed;
+}
+
+std::size_t CleanLegacyCompat(
+    const SyncConfig &config, std::string &error,
+    const std::function<bool(std::string_view)> &still_configured = {})
+{
+    const MaintenanceReport report =
+        CleanupPartialFilesReport(config, still_configured);
+    error = report.Summary();
+    return report.removed;
+}
+
 class FsSafetyTest : public ::testing::Test
 {
 protected:
@@ -83,7 +100,7 @@ protected:
         record.size = 1;
         record.identity = "etag:test";
         record.managed_files = true;
-        record.target_generation = "gen-test";
+        record.target_generation = bucket_sync::TargetGeneration("gen-test");
         for (const std::string &name : files)
         {
             const std::filesystem::path path = root_ / dest / name;
@@ -159,7 +176,7 @@ TEST_F(FsSafetyTest, ManagedManifestPreservesSharedDestination)
     WriteManifestRecord("addons", "packs/pack.tar.zst", {"victim.txt"});
 
     std::string error;
-    (void)PruneDownloadedFiles(config_, error);
+    (void)PruneLegacyCompat(config_, error);
 
     EXPECT_TRUE(error.empty()) << error;
     EXPECT_FALSE(fs::exists(root_ / "addons/victim.txt"));
@@ -175,7 +192,7 @@ TEST_F(FsSafetyTest, UnmanagedManifestRefusesSharedDestination)
     WriteArchiveRecord("addons", false, {"victim.txt"});
 
     std::string error;
-    (void)PruneDownloadedFiles(config_, error);
+    (void)PruneLegacyCompat(config_, error);
 
     EXPECT_FALSE(error.empty());
     EXPECT_NE(error.find("refusing"), std::string::npos);
@@ -193,7 +210,7 @@ TEST_F(FsSafetyTest, ManagedManifestRejectsPathTraversal)
                         {"../escape.txt", "victim.txt"});
 
     std::string error;
-    (void)PruneDownloadedFiles(config_, error);
+    (void)PruneLegacyCompat(config_, error);
 
     EXPECT_FALSE(error.empty());
     EXPECT_TRUE(fs::exists(root_ / "escape.txt"));
@@ -207,7 +224,7 @@ TEST_F(FsSafetyTest, CleanOnlyRemovesStagingAndMerge)
     AddArchiveEntry("addons", "packs/pack.tar.zst");
 
     std::string error;
-    (void)CleanupPartialFiles(config_, error);
+    (void)CleanLegacyCompat(config_, error);
 
     EXPECT_TRUE(error.empty()) << error;
     EXPECT_TRUE(fs::exists(root_ / "addons/keep.txt"));
@@ -228,7 +245,7 @@ TEST_F(FsSafetyTest, FileCleanLeavesPublishedFileAlone)
     config_.files.push_back(entry);
 
     std::string error;
-    (void)CleanupPartialFiles(config_, error);
+    (void)CleanLegacyCompat(config_, error);
 
     EXPECT_TRUE(error.empty()) << error;
     EXPECT_TRUE(fs::exists(root_ / "addons/a.bin"));
@@ -247,7 +264,7 @@ TEST_F(FsSafetyTest, SubdirModePrunesOnlyItsOwnDirectory)
     WriteManifestRecord("addons/pack", "packs/pack.tar.zst", {"victim.txt"});
 
     std::string error;
-    (void)PruneDownloadedFiles(config_, error);
+    (void)PruneLegacyCompat(config_, error);
 
     EXPECT_TRUE(error.empty()) << error;
     EXPECT_FALSE(fs::exists(root_ / "addons/pack/victim.txt"));
@@ -264,7 +281,7 @@ TEST_F(FsSafetyTest, TrailingSlashDestinationUsesRealDirectoryName)
     WriteManifestRecord("addons", "packs/pack.tar.zst", {"victim.txt"});
 
     std::string error;
-    (void)PruneDownloadedFiles(config_, error);
+    (void)PruneLegacyCompat(config_, error);
 
     EXPECT_TRUE(error.empty()) << error;
     EXPECT_FALSE(fs::exists(root_ / "addons/victim.txt"));
@@ -281,7 +298,7 @@ TEST_F(FsSafetyTest, DedicatedTargetPrunePreservesForeignVpk)
     WriteManifestRecord("addons/pack", "packs/pack.tar.zst", {"victim.txt"});
 
     std::string error;
-    (void)PruneDownloadedFiles(config_, error);
+    (void)PruneLegacyCompat(config_, error);
 
     EXPECT_TRUE(error.empty()) << error;
     EXPECT_FALSE(fs::exists(root_ / "addons/pack/victim.txt"));
@@ -321,7 +338,9 @@ TEST_F(FsSafetyTest, ArchiveManifestTempCommitAndScan)
     ASSERT_EQ(records.size(), 1u);
     EXPECT_EQ(records.front().target, root_ / "addons/shared");
 
-    ASSERT_TRUE(store.Remove(root_ / "addons/shared", "packs/a.tar.zst", error))
+    ASSERT_TRUE(store.Remove(root_ / "addons/shared",
+                             bucket_sync::ArchiveKey("packs/a.tar.zst"),
+                             error))
         << error;
     ASSERT_TRUE(store.Load(root_ / "addons/shared", loaded, error)) << error;
     EXPECT_TRUE(loaded.empty());
@@ -343,7 +362,7 @@ TEST_F(FsSafetyTest, PruneRefusesSymlinkEscape)
     WriteManifestRecord("addons", "packs/pack.tar.zst", {"link/victim.txt"});
 
     std::string error;
-    (void)PruneDownloadedFiles(config_, error);
+    (void)PruneLegacyCompat(config_, error);
 
     EXPECT_TRUE(fs::exists(root_ / "outside/victim.txt"));
     EXPECT_NE(error.find("outside target"), std::string::npos) << error;
@@ -357,7 +376,7 @@ TEST_F(FsSafetyTest, CleanRecheckRetainsReaddedSource)
     const auto still_configured = [](std::string_view key) {
         return key == "packs/pack.tar.zst";
     };
-    (void)CleanupPartialFiles(config_, error, still_configured);
+    (void)CleanLegacyCompat(config_, error, still_configured);
 
     ArchiveManifestStore store(ArchiveManifestDirectory(config_.options.state_path));
     StateStore::ArchiveEntries entries;
@@ -373,7 +392,7 @@ TEST_F(FsSafetyTest, PruneRefusesTargetGenerationMismatch)
     WriteFile(root_ / "addons" / kArchiveGenerationFileName, "gen-other\n");
 
     std::string error;
-    (void)PruneDownloadedFiles(config_, error);
+    (void)PruneLegacyCompat(config_, error);
 
     EXPECT_NE(error.find("generation mismatch"), std::string::npos) << error;
     EXPECT_TRUE(fs::exists(root_ / "addons/victim.txt"));
@@ -387,7 +406,7 @@ TEST_F(FsSafetyTest, PruneRefusesManifestObjectChangedAfterPublish)
     WriteFile(root_ / "addons/victim.txt", "new content");
 
     std::string error;
-    (void)PruneDownloadedFiles(config_, error);
+    (void)PruneLegacyCompat(config_, error);
 
     EXPECT_NE(error.find("object changed"), std::string::npos) << error;
     EXPECT_TRUE(fs::exists(root_ / "addons/victim.txt"));
@@ -435,7 +454,7 @@ TEST_F(FsSafetyTest, CleanReclaimsOrphanAfterCacheFirst)
     WriteFile(root_ / "addons/orphan.extract.tmp/junk.txt", "junk");
 
     std::string error;
-    (void)CleanupPartialFiles(config_, error);
+    (void)CleanLegacyCompat(config_, error);
 
     EXPECT_TRUE(error.empty()) << error;
     EXPECT_FALSE(fs::exists(root_ / "addons/orphan.extract.tmp.part"));
@@ -456,7 +475,7 @@ TEST_F(FsSafetyTest, CleanMatchesExplicitCacheStateKey)
               "https://example.invalid/archive.tar.zst\n1\netag:test\nsteam:123\n");
 
     std::string error;
-    (void)CleanupPartialFiles(config_, error);
+    (void)CleanLegacyCompat(config_, error);
 
     EXPECT_TRUE(error.empty()) << error;
     ArchiveManifestStore store(ArchiveManifestDirectory(config_.options.state_path));
@@ -474,7 +493,7 @@ TEST_F(FsSafetyTest, CleanRetainsIndexOnCacheIdentityMismatch)
               "packs/pack.tar.zst\n2\netag:other\n");
 
     std::string error;
-    (void)CleanupPartialFiles(config_, error);
+    (void)CleanLegacyCompat(config_, error);
 
     EXPECT_NE(error.find("mismatch"), std::string::npos) << error;
     ArchiveManifestStore store(ArchiveManifestDirectory(config_.options.state_path));
@@ -496,7 +515,7 @@ TEST_F(FsSafetyTest, CleanReclaimsGroupMemberCacheWithoutSibling)
               "packs/pack.tar.zst\n1\netag:test\npacks/pack.tar.zst\n");
 
     std::string error;
-    (void)CleanupPartialFiles(config_, error);
+    (void)CleanLegacyCompat(config_, error);
 
     EXPECT_TRUE(error.empty()) << error;
     ArchiveManifestStore store(ArchiveManifestDirectory(config_.options.state_path));
@@ -513,7 +532,7 @@ TEST_F(FsSafetyTest, CleanReclaimsOrphanWithoutCache)
     WriteManifestRecord("addons/orphan", "packs/pack.tar.zst", {"victim.txt"});
 
     std::string error;
-    (void)CleanupPartialFiles(config_, error);
+    (void)CleanLegacyCompat(config_, error);
 
     EXPECT_TRUE(error.empty()) << error;
     ArchiveManifestStore store(ArchiveManifestDirectory(config_.options.state_path));
@@ -537,7 +556,7 @@ TEST_F(FsSafetyTest, CleanRemovesOrphanArchiveRecord)
     ASSERT_TRUE(state.Save(save_error)) << save_error;
 
     std::string error;
-    (void)CleanupPartialFiles(config_, error);
+    (void)CleanLegacyCompat(config_, error);
 
     StateStore after(config_.options.state_path);
     ASSERT_TRUE(after.Load(save_error)) << save_error;
@@ -551,7 +570,7 @@ TEST_F(FsSafetyTest, CleanDoesNotDeleteAnotherEntryTarget)
     AddArchiveEntry("addons/foo.extract.tmp", "packs/bar.tar.zst");
 
     std::string error;
-    (void)CleanupPartialFiles(config_, error);
+    (void)CleanLegacyCompat(config_, error);
 
     EXPECT_TRUE(fs::exists(root_ / "addons/foo.extract.tmp/keep.txt"));
     EXPECT_NE(error.find("refusing"), std::string::npos) << error;}
@@ -562,7 +581,7 @@ TEST_F(FsSafetyTest, ArchiveNamedLikeSharedRootDoesNotWipeIt)
     AddArchiveEntry("addons", "packs/addons.tar.zst");
 
     std::string error;
-    const std::size_t removed = PruneDownloadedFiles(config_, error);
+    const std::size_t removed = PruneLegacyCompat(config_, error);
 
     EXPECT_EQ(removed, 0u);
     EXPECT_TRUE(fs::exists(root_ / "addons/keep.txt"));
@@ -577,7 +596,7 @@ TEST_F(FsSafetyTest, SharedTargetRootSurvivesEmptyPrune)
     WriteManifestRecord("addons", "packs/pack.tar.zst", {"victim.txt"});
 
     std::string error;
-    (void)PruneDownloadedFiles(config_, error);
+    (void)PruneLegacyCompat(config_, error);
 
     EXPECT_TRUE(error.empty()) << error;
     EXPECT_FALSE(fs::exists(root_ / "addons/victim.txt"));
@@ -595,7 +614,7 @@ TEST_F(FsSafetyTest, FilePruneRemovesOnlyTheConfiguredFile)
     config_.files.push_back(entry);
 
     std::string error;
-    const std::size_t removed = PruneDownloadedFiles(config_, error);
+    const std::size_t removed = PruneLegacyCompat(config_, error);
 
     EXPECT_TRUE(error.empty()) << error;
     EXPECT_EQ(removed, 1u);
@@ -625,7 +644,7 @@ TEST_F(FsSafetyTest, RemotePruneRemovesOnlyRecordedParts)
     ASSERT_TRUE(state.Save(save_error)) << save_error;
 
     std::string error;
-    const std::size_t removed = PruneDownloadedFiles(config_, error);
+    const std::size_t removed = PruneLegacyCompat(config_, error);
 
     EXPECT_TRUE(error.empty()) << error;
     EXPECT_EQ(removed, 2u);
@@ -644,7 +663,7 @@ TEST_F(FsSafetyTest, CleanDoesNotFollowStagingSymlink)
     AddArchiveEntry("addons", "packs/pack.tar.zst");
 
     std::string error;
-    (void)CleanupPartialFiles(config_, error);
+    (void)CleanLegacyCompat(config_, error);
 
     EXPECT_TRUE(error.empty()) << error;
     EXPECT_TRUE(fs::exists(root_ / "addons/keep.txt"));

@@ -5,6 +5,7 @@
 #include <chrono>
 #include <iostream>
 #include <latch>
+#include <stdexcept>
 #include <string_view>
 #include <thread>
 
@@ -103,6 +104,29 @@ int main()
         Check(gate.IsEmpty(), "gate reset to empty");
         gate.OnClientDisconnected();
         Check(gate.PlayerCount() == 0, "underflow clamped");
+    }
+
+    {
+        std::atomic<int> errors{0};
+        std::latch reported(1);
+        bucket_sync::WorkerPool pool(
+            1, 4, [&](std::string_view message) {
+                Check(message.find("boom") != std::string_view::npos,
+                      "exception message propagated");
+                errors.fetch_add(1, std::memory_order_relaxed);
+                reported.count_down();
+            });
+        Check(pool.TrySubmit([](bucket_sync::CancellationToken &) {
+                  throw std::runtime_error("boom");
+              }),
+              "throwing task accepted");
+        reported.wait();
+        pool.RequestStop();
+        pool.Join();
+        Check(errors.load(std::memory_order_relaxed) == 1,
+              "thread exception reported once");
+        Check(pool.Token().IsCancelled(),
+              "thread exception cancels worker pool");
     }
 
     if (g_failures != 0)

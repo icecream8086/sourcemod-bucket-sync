@@ -3,6 +3,9 @@
 #include "bucket_sync/download/resume_store.h"
 #include "bucket_sync/download/retry.h"
 #include "bucket_sync/fsync.h"
+#include "bucket_sync/guarded_task.h"
+#include "bucket_sync/ownership_repository.h"
+#include "bucket_sync/platform/file_io.h"
 #include "bucket_sync/sha256.h"
 #include "bucket_sync/unique_fd.h"
 #include "bucket_sync/vpk.h"
@@ -10,10 +13,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <fcntl.h>
 #include <memory>
 #include <thread>
-#include <unistd.h>
 #include <vector>
 
 namespace bucket_sync
@@ -92,9 +93,14 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
                                               existing, &migrated);
             if (state_match && migrated)
             {
-                std::string save_error;
-                if (!context_.state.Save(save_error))
-                    Log("state migration save failed: " + save_error);
+                Result<void> saved =
+                    context_.ownership
+                        ? context_.ownership->SaveState(context_.state)
+                        : OwnershipRepository(context_.options.state_path)
+                              .SaveState(context_.state);
+                if (!saved)
+                    Log("state migration save failed: " +
+                        saved.error().Format());
             }
             if (expected_match || state_match)
             {
@@ -115,13 +121,16 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
     // resume source, so stale bitmap files are removed.
     std::filesystem::remove(bitmap_path, ec);
 
-    UniqueFd fd(::open(part.c_str(), O_CREAT | O_RDWR, 0644));
-    if (!fd)
+    auto opened = platform::OpenFile(
+        part, platform::FileOpenMode::ReadWriteCreate);
+    if (!opened)
     {
-        error = "cannot open temp file: " + PathString(part);
+        error = "cannot open temp file: " + PathString(part) + ": " +
+                opened.error().Format();
         return false;
     }
-    if (::ftruncate(fd.Get(), static_cast<off_t>(size)) != 0)
+    UniqueFd fd = std::move(*opened);
+    if (!platform::Truncate(fd, size))
     {
         error = "cannot size temp file: " + PathString(part);
         return false;
@@ -177,7 +186,7 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
         }
         const std::uint64_t offset = chunk * chunk_size;
         const std::uint64_t length = std::min(chunk_size, size - offset);
-        if (!ReadAt(fd.Get(),
+        if (!ReadAt(fd,
                     std::span(verify_buffer).first(
                         static_cast<std::size_t>(length)),
                     offset))
@@ -200,7 +209,7 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
     }
     if (!newly_verified.empty())
     {
-        if (::fsync(fd.Get()) == 0)
+        if (platform::SyncFile(fd).has_value())
         {
             std::string marker_error;
             if (!durable.Mark(newly_verified, marker_error))
@@ -227,6 +236,16 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
     const unsigned workers = std::max(
         1u, std::min<unsigned>(options.download.threads,
                                static_cast<unsigned>(std::max<std::uint64_t>(chunks, 1))));
+
+    auto report_thread_exception = [&](std::string_view message) {
+        {
+            std::lock_guard lock(error_mutex);
+            if (thread_error.empty())
+                thread_error = std::string(message);
+        }
+        failed.store(true, std::memory_order_relaxed);
+        queue.Close();
+    };
 
     auto worker = [&]() {
         while (!failed.load(std::memory_order_relaxed) && !context_.token.IsCancelled())
@@ -360,30 +379,21 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
             }
 
             const auto write_started = std::chrono::steady_clock::now();
-            std::size_t written_total = 0;
             const std::span<std::byte> write_buffer =
                 buffer.bytes.first(static_cast<std::size_t>(length));
-            while (written_total < write_buffer.size())
+            const auto write_result =
+                platform::WriteAt(fd, offset, write_buffer);
+            if (!write_result)
             {
-                const std::span<std::byte> remaining =
-                    write_buffer.subspan(written_total);
-                const ssize_t written = ::pwrite(
-                    fd.Get(), remaining.data(),
-                    remaining.size(),
-                    static_cast<off_t>(offset + written_total));
-                if (written <= 0)
-                {
-                    if (written < 0 && errno == EINTR)
-                        continue;
-                    buffers.Release(buffer);
-                    std::lock_guard lock(error_mutex);
-                    if (thread_error.empty())
-                        thread_error = "write error at chunk " + std::to_string(chunk);
-                    failed.store(true, std::memory_order_relaxed);
-                    queue.Close();
-                    return;
-                }
-                written_total += static_cast<std::size_t>(written);
+                buffers.Release(buffer);
+                std::lock_guard lock(error_mutex);
+                if (thread_error.empty())
+                    thread_error = "write error at chunk " +
+                                   std::to_string(chunk) + ": " +
+                                   write_result.error().Format();
+                failed.store(true, std::memory_order_relaxed);
+                queue.Close();
+                return;
             }
             const auto write_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - write_started);
@@ -412,7 +422,7 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
         }
     };
 
-    std::jthread persister([&]() {
+    auto persister_body = [&]() {
         DigestRecord record;
         std::vector<std::uint64_t> batch;
         auto last_sync = std::chrono::steady_clock::now();
@@ -432,7 +442,7 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
             const auto now = std::chrono::steady_clock::now();
             if (batch.size() >= 64 || now - last_sync >= std::chrono::milliseconds(100))
             {
-                if (!digest_store.Sync(persist_error) || ::fsync(fd.Get()) != 0 ||
+                if (!digest_store.Sync(persist_error) || !platform::SyncFile(fd) ||
                     !durable.Mark(batch, persist_error))
                 {
                     std::lock_guard error_lock(error_mutex);
@@ -449,7 +459,7 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
         }
         if (!batch.empty() && !failed.load(std::memory_order_relaxed))
         {
-            if (!digest_store.Sync(persist_error) || ::fsync(fd.Get()) != 0 ||
+            if (!digest_store.Sync(persist_error) || !platform::SyncFile(fd) ||
                 !durable.Mark(batch, persist_error))
             {
                 std::lock_guard error_lock(error_mutex);
@@ -459,9 +469,12 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
                 failed.store(true, std::memory_order_relaxed);
             }
         }
+    };
+    std::jthread persister([&]() {
+        RunGuarded("chunk persister", persister_body, report_thread_exception);
     });
 
-    std::jthread monitor([&]() {
+    auto monitor_body = [&]() {
         const auto stall_ns =
             std::chrono::seconds(options.download.stall_seconds);
         auto last_stall = std::chrono::steady_clock::now() -
@@ -488,12 +501,17 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
                 last_stall = now;
             }
         }
+    };
+    std::jthread monitor([&]() {
+        RunGuarded("chunk monitor", monitor_body, report_thread_exception);
     });
 
     std::vector<std::jthread> threads;
     threads.reserve(workers);
     for (unsigned i = 0; i < workers; ++i)
-        threads.emplace_back(worker);
+        threads.emplace_back([&]() {
+            RunGuarded("chunk worker", worker, report_thread_exception);
+        });
     for (auto &thread : threads)
         thread.join();
     queue.Close();
@@ -519,7 +537,7 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
         return false;
     }
 
-    if (::fsync(fd.Get()) != 0)
+    if (!platform::SyncFile(fd))
     {
         error = "fsync failed: " + PathString(part);
         return false;
@@ -573,9 +591,13 @@ bool FileDownloader::Run(const DownloadJob &item, std::uint64_t index,
     if (context_.state.HasPath())
     {
         context_.state.Update(context_.targets.state_key(target), item.state_key, size, actual_hash);
-        std::string state_error;
-        if (!context_.state.Save(state_error))
-            Log("state manifest save failed: " + state_error);
+        Result<void> saved =
+            context_.ownership
+                ? context_.ownership->SaveState(context_.state)
+                : OwnershipRepository(context_.options.state_path)
+                      .SaveState(context_.state);
+        if (!saved)
+            Log("state manifest save failed: " + saved.error().Format());
     }
     context_.progress.FileFinished();
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(

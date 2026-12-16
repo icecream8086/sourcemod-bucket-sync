@@ -1,8 +1,7 @@
 #include "bucket_sync/backend.h"
+#include "bucket_sync/platform/dynamic_library.h"
 
 #include <opendal.h>
-
-#include <dlfcn.h>
 
 #include <cstring>
 #include <utility>
@@ -17,7 +16,7 @@ namespace
 
 struct Api
 {
-    void *handle = nullptr;
+    platform::DynamicLibrary library;
 
     opendal_operator_options *(*options_new)() = nullptr;
     void (*options_set)(opendal_operator_options *, const char *, const char *) = nullptr;
@@ -75,18 +74,26 @@ struct Api
 
     bool Load(const char *path, std::string &error)
     {
-        handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
-        if (handle == nullptr)
+        Result<platform::DynamicLibrary> opened =
+            platform::DynamicLibrary::Open(path);
+        if (!opened)
         {
-            error = "cannot load libopendal_c.so: " + std::string(dlerror());
+            error = "cannot load libopendal_c.so: " +
+                    opened.error().Format();
             return false;
         }
+        library = std::move(*opened);
 
         auto load = [&](auto &slot, const char *name) {
-            slot = reinterpret_cast<std::decay_t<decltype(slot)>>(dlsym(handle, name));
-            if (slot == nullptr)
-                error = "missing OpenDAL symbol: " + std::string(name);
-            return slot != nullptr;
+            Result<void *> symbol = library.Symbol(name);
+            if (!symbol)
+            {
+                error = "missing OpenDAL symbol: " + std::string(name) +
+                        " (" + symbol.error().Format() + ")";
+                return false;
+            }
+            slot = reinterpret_cast<std::decay_t<decltype(slot)>>(*symbol);
+            return true;
         };
 
         const bool ok =
@@ -107,53 +114,42 @@ struct Api
 
         if (!ok)
         {
-            dlclose(handle);
-            handle = nullptr;
+            library = {};
             return false;
         }
 
         // Layers are optional: older bindings may not export them.
-        layers_new = reinterpret_cast<decltype(layers_new)>(
-            dlsym(handle, "opendal_operator_layers_new"));
-        layers_add_retry = reinterpret_cast<decltype(layers_add_retry)>(
-            dlsym(handle, "opendal_operator_layers_add_retry"));
-        layers_add_timeout = reinterpret_cast<decltype(layers_add_timeout)>(
-            dlsym(handle, "opendal_operator_layers_add_timeout"));
-        layers_free = reinterpret_cast<decltype(layers_free)>(
-            dlsym(handle, "opendal_operator_layers_free"));
-        operator_new_with_layers = reinterpret_cast<decltype(operator_new_with_layers)>(
-            dlsym(handle, "opendal_operator_new_with_layers"));
+        auto optional = [&](auto &slot, const char *name) {
+            Result<void *> symbol = library.Symbol(name);
+            slot = symbol
+                       ? reinterpret_cast<std::decay_t<decltype(slot)>>(*symbol)
+                       : nullptr;
+        };
+        optional(layers_new, "opendal_operator_layers_new");
+        optional(layers_add_retry, "opendal_operator_layers_add_retry");
+        optional(layers_add_timeout, "opendal_operator_layers_add_timeout");
+        optional(layers_free, "opendal_operator_layers_free");
+        optional(operator_new_with_layers, "opendal_operator_new_with_layers");
         // Identity metadata is optional; older bindings simply yield no resume
         // identity and the downloader restarts after-mode archives safely.
-        metadata_etag = reinterpret_cast<decltype(metadata_etag)>(
-            dlsym(handle, "opendal_metadata_etag"));
-        metadata_last_modified_ms =
-            reinterpret_cast<decltype(metadata_last_modified_ms)>(
-                dlsym(handle, "opendal_metadata_last_modified_ms"));
-        string_free = reinterpret_cast<decltype(string_free)>(
-            dlsym(handle, "opendal_string_free"));
+        optional(metadata_etag, "opendal_metadata_etag");
+        optional(metadata_last_modified_ms,
+                 "opendal_metadata_last_modified_ms");
+        optional(string_free, "opendal_string_free");
         if (metadata_etag == nullptr || string_free == nullptr)
             metadata_etag = nullptr;
 
-        reader_options_new = reinterpret_cast<decltype(reader_options_new)>(
-            dlsym(handle, "opendal_reader_options_new"));
-        reader_options_set_concurrent =
-            reinterpret_cast<decltype(reader_options_set_concurrent)>(
-                dlsym(handle, "opendal_reader_options_set_concurrent"));
-        reader_options_set_chunk =
-            reinterpret_cast<decltype(reader_options_set_chunk)>(
-                dlsym(handle, "opendal_reader_options_set_chunk"));
-        reader_options_set_prefetch =
-            reinterpret_cast<decltype(reader_options_set_prefetch)>(
-                dlsym(handle, "opendal_reader_options_set_prefetch"));
-        reader_options_free = reinterpret_cast<decltype(reader_options_free)>(
-            dlsym(handle, "opendal_reader_options_free"));
-        operator_reader_with = reinterpret_cast<decltype(operator_reader_with)>(
-            dlsym(handle, "opendal_operator_reader_with"));
-        reader_read = reinterpret_cast<decltype(reader_read)>(
-            dlsym(handle, "opendal_reader_read"));
-        reader_free = reinterpret_cast<decltype(reader_free)>(
-            dlsym(handle, "opendal_reader_free"));
+        optional(reader_options_new, "opendal_reader_options_new");
+        optional(reader_options_set_concurrent,
+                 "opendal_reader_options_set_concurrent");
+        optional(reader_options_set_chunk,
+                 "opendal_reader_options_set_chunk");
+        optional(reader_options_set_prefetch,
+                 "opendal_reader_options_set_prefetch");
+        optional(reader_options_free, "opendal_reader_options_free");
+        optional(operator_reader_with, "opendal_operator_reader_with");
+        optional(reader_read, "opendal_reader_read");
+        optional(reader_free, "opendal_reader_free");
         if (reader_options_new == nullptr ||
             reader_options_set_concurrent == nullptr ||
             reader_options_set_chunk == nullptr ||
@@ -172,12 +168,6 @@ struct Api
             reader_free = nullptr;
         }
         return true;
-    }
-
-    ~Api()
-    {
-        if (handle != nullptr)
-            dlclose(handle);
     }
 };
 
@@ -376,14 +366,13 @@ std::unique_ptr<StorageBackend> CreateBackend(const StorageConfig &config,
     // Prefer libopendal_c.so next to the extension .so; fall back to the
     // dynamic loader search path for development.
     std::string library_path = "libopendal_c.so";
-    Dl_info self_info{};
-    if (dladdr(reinterpret_cast<void *>(&CreateBackend), &self_info) != 0 &&
-        self_info.dli_fname != nullptr)
+    Result<std::filesystem::path> self_path =
+        platform::CurrentModulePath(
+            reinterpret_cast<const void *>(&CreateBackend));
+    if (self_path && !self_path->parent_path().empty())
     {
-        std::string self_path(self_info.dli_fname);
-        const std::size_t slash = self_path.find_last_of('/');
-        if (slash != std::string::npos)
-            library_path = self_path.substr(0, slash + 1) + "libopendal_c.so";
+        library_path =
+            (self_path->parent_path() / "libopendal_c.so").string();
     }
 
     std::string first_error;
@@ -397,7 +386,7 @@ std::unique_ptr<StorageBackend> CreateBackend(const StorageConfig &config,
         if (!api->Load("libopendal_c.so", error))
             return nullptr;
     }
-    else if (api->handle == nullptr)
+    else if (!api->library.Valid())
     {
         return nullptr;
     }

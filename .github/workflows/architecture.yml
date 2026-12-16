@@ -1,0 +1,44 @@
+name: architecture
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+jobs:
+  module-boundaries:
+    name: module boundaries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Check module boundaries
+        run: python3 scripts/check_module_boundaries.py
+
+  clang-tidy:
+    name: clang-tidy (base modules)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang-tidy
+        run: sudo apt-get update && sudo apt-get install -y clang-tidy cmake ninja-build libssl-dev
+      - name: Configure compile database
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DTEMPLATE_BUILD_EXTENSION=OFF \
+            -DTEMPLATE_BUILD_TESTS=OFF \
+            -DTEMPLATE_CXX_STANDARD=20 \
+            -DBUCKET_ENABLE_ARCHIVE=OFF \
+            -DBUCKET_ENABLE_HTTP=OFF \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DCMAKE_CXX_COMPILER=clang++
+      - name: Run clang-tidy
+        run: |
+          mapfile -t files < <(python3 -c \
+            'import json; [print(e["file"]) for e in json.load(open("build/compile_commands.json"))]')
+          clang-tidy -p build --quiet \
+            --extra-arg=-Wno-unknown-warning-option \
+            "${files[@]}"

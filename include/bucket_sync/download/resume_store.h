@@ -81,9 +81,9 @@ private:
 [[nodiscard]] bool IsZeroDigest(const ChunkDigest &digest);
 
 // Positional IO used by the chunk verifier and the stores above.
-[[nodiscard]] bool ReadAt(int fd, std::span<std::byte> data,
+[[nodiscard]] bool ReadAt(const UniqueFd &fd, std::span<std::byte> data,
                           std::uint64_t offset);
-[[nodiscard]] bool WriteAt(int fd, std::span<const std::byte> data,
+[[nodiscard]] bool WriteAt(const UniqueFd &fd, std::span<const std::byte> data,
                            std::uint64_t offset);
 
 } // namespace bucket_sync

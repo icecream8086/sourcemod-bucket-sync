@@ -19,13 +19,8 @@
 #include "bucket_sync/sha256.h"
 
 #include <array>
-#include <cerrno>
 #include <cctype>
 #include <cstring>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <sys/syscall.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -125,9 +120,13 @@ ChunkedDownloader::ChunkedDownloader(StorageBackend &backend, const SyncConfig &
                                      ProgressTracker &progress,
                                      const CancellationToken &token, LogFn logger,
                                      bool unlimited_retry,
-                                     RemoteResolver *resolver)
+                                     RemoteResolver *resolver,
+                                     OwnershipRepository ownership)
     : backend_(backend), config_(config), targets_(config),
-      state_(config.options.state_path),
+      ownership_(ownership.HasPath()
+                     ? std::move(ownership)
+                     : OwnershipRepository(config.options.state_path)),
+      state_(ownership_.StatePath()),
       progress_(progress), token_(token), logger_(std::move(logger)),
       unlimited_retry_(unlimited_retry), resolver_(resolver)
 {
@@ -141,7 +140,7 @@ void ChunkedDownloader::Log(std::string_view message) const
     logger_(message);
 }
 
-std::string
+StateKey
 ChunkedDownloader::StateKeyFor(const std::filesystem::path &target) const
 {
     return targets_.state_key(target);
@@ -160,11 +159,13 @@ Result<void> ChunkedDownloader::Run()
         progress_.SetState(SyncState::Cancelling);
         return Fail("cancelled");
     }
-    if (state_.HasPath())
+    if (ownership_.HasPath())
     {
-        std::string state_error;
-        if (!state_.Load(state_error))
-            Log("state manifest ignored: " + state_error);
+        Result<StateStore> loaded = ownership_.LoadState();
+        if (loaded)
+            state_ = std::move(*loaded);
+        else
+            Log("state manifest ignored: " + loaded.error().Format());
     }
 
     // Plan everything (resolve remote entries, validate targets) before
@@ -365,6 +366,7 @@ bool ChunkedDownloader::DownloadWork(const DownloadJob &item, std::uint64_t inde
         ArchiveDownloader::Context archive_context{
             .options = config_.options,
             .state = state_,
+            .ownership = &ownership_,
             .targets = targets_,
             .progress = progress_,
             .token = token_,
@@ -387,6 +389,7 @@ bool ChunkedDownloader::DownloadWork(const DownloadJob &item, std::uint64_t inde
     FileDownloader::Context context{
         .options = config_.options,
         .state = state_,
+        .ownership = &ownership_,
         .targets = targets_,
         .progress = progress_,
         .token = token_,
@@ -430,6 +433,7 @@ bool ChunkedDownloader::DownloadArchiveGroup(
     ArchiveDownloader::Context archive_context{
         .options = config_.options,
         .state = state_,
+        .ownership = &ownership_,
         .targets = targets_,
         .progress = progress_,
         .token = token_,
@@ -486,7 +490,7 @@ bool ChunkedDownloader::DownloadArchiveGroup(
                                      item.identity, item.files));
     }
 
-    const std::string generation =
+    const TargetGeneration generation =
         AssignArchiveGeneration(manifest_entries);
     if (!staged.empty() &&
         !WriteArchiveGenerationMarker(staged.front().staging, generation,
@@ -496,8 +500,7 @@ bool ChunkedDownloader::DownloadArchiveGroup(
         return false;
     }
 
-    ArchiveManifestStore manifests(
-        ArchiveManifestDirectory(config_.options.state_path));
+    ArchiveManifestStore manifests = ownership_.Manifests();
     std::filesystem::path manifest_temp;
     if (!manifests.WriteTemp(target, manifest_entries, manifest_temp, error))
     {
@@ -529,9 +532,9 @@ bool ChunkedDownloader::DownloadArchiveGroup(
             state_.UpdateArchive(targets_.state_key(target), item.state_key,
                                  std::move(record));
         }
-        std::string save_error;
-        if (!state_.Save(save_error))
-            Log("archive group state save failed: " + save_error);
+        Result<void> saved = ownership_.SaveState(state_);
+        if (!saved)
+            Log("archive group state save failed: " + saved.error().Format());
     }
 
     cleanup();

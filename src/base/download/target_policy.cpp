@@ -84,13 +84,13 @@ std::string TargetPolicy::archive_stem(const SyncEntry &entry) const
     return ArchiveStem(archive_name(entry));
 }
 
-std::filesystem::path TargetPolicy::target(const SyncEntry &entry) const
+TargetPath TargetPolicy::target(const SyncEntry &entry) const
 {
     std::filesystem::path path = normalize(root_ / entry.destination.path);
     if (entry.extract == ExtractMode::None || !extract_into_subdir_)
-        return path;
+        return TargetPath(std::move(path));
     path /= archive_stem(entry);
-    return normalize(std::move(path));
+    return TargetPath(normalize(std::move(path)));
 }
 
 std::filesystem::path TargetPolicy::staging(const SyncEntry &entry) const
@@ -103,12 +103,12 @@ std::filesystem::path TargetPolicy::merge(const SyncEntry &entry) const
     return merge_for(target(entry));
 }
 
-std::string TargetPolicy::state_key(const std::filesystem::path &target) const
+StateKey TargetPolicy::state_key(const std::filesystem::path &target) const
 {
     const std::filesystem::path relative = target.lexically_relative(root_);
     if (!relative.empty() && relative.begin()->string() != "..")
-        return relative.lexically_normal().string();
-    return target.lexically_normal().string();
+        return StateKey(relative.lexically_normal().string());
+    return StateKey(target.lexically_normal().string());
 }
 
 } // namespace bucket_sync

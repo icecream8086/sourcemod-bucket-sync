@@ -9,11 +9,25 @@
 namespace bucket_sync
 {
 
+enum class ErrorKind : std::uint8_t
+{
+    Other,
+    InvalidArgument,
+    NotFound,
+    Conflict,
+    Permission,
+    Timeout,
+    Cancelled,
+    Io,
+    Internal,
+};
+
 struct Error
 {
     std::string message;
     int line = 0;
     int column = 0;
+    ErrorKind kind = ErrorKind::Other;
 
     [[nodiscard]] std::string Format() const
     {
@@ -32,7 +46,16 @@ using Result = tl::expected<T, Error>;
 [[nodiscard]] inline tl::unexpected<Error> Fail(std::string message, int line = 0,
                                                 int column = 0)
 {
-    return tl::make_unexpected(Error{std::move(message), line, column});
+    return tl::make_unexpected(
+        Error{std::move(message), line, column, ErrorKind::Other});
+}
+
+[[nodiscard]] inline tl::unexpected<Error> Fail(ErrorKind kind,
+                                                std::string message,
+                                                int line = 0, int column = 0)
+{
+    return tl::make_unexpected(
+        Error{std::move(message), line, column, kind});
 }
 
 } // namespace bucket_sync

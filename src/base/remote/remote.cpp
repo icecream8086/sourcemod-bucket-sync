@@ -373,7 +373,7 @@ FindDownloadLink(std::string_view html, std::string_view base_url)
             ++begin;
         if (begin >= html.size())
             break;
-        std::size_t value_end = begin;
+        std::size_t value_end;
         std::string raw;
         if (html[begin] == '"' || html[begin] == '\'')
         {
@@ -1020,6 +1020,8 @@ private:
             std::move(page_request), token, "gamemaps login page");
         if (!login_response)
             return Fail(login_response.error().message);
+        if (!options_.gamemaps.username || !options_.gamemaps.password)
+            return Fail("gamemaps credentials are incomplete");
         const std::string login_effective =
             login_response->effective_url.empty()
                 ? base + "/login"

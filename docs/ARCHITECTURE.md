@@ -1,5 +1,8 @@
 # Architecture
 
+The post-refactor boundary review and remaining debt are tracked in
+[ARCHITECTURE-ROUND2.md](ARCHITECTURE-ROUND2.md).
+
 ## Components
 
 ```mermaid

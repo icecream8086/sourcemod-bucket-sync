@@ -312,7 +312,8 @@ std::size_t ExecuteOrphanArchivePlan(
         if (orphan.has_manifest)
         {
             std::string remove_error;
-            if (!manifests.Remove(orphan.target, orphan.key, remove_error))
+            if (!manifests.Remove(orphan.target, ArchiveKey(orphan.key),
+                                  remove_error))
             {
                 local_error = remove_error;
                 continue;

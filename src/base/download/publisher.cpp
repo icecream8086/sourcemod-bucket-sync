@@ -3,15 +3,11 @@
 #include "bucket_sync/archive_manifest.h"
 #include "bucket_sync/download/target_policy.h"
 #include "bucket_sync/fsync.h"
+#include "bucket_sync/platform/file_io.h"
 #include "bucket_sync/sha256.h"
 #include "bucket_sync/vpk.h"
 
-#include <cerrno>
-#include <cstring>
-#include <fcntl.h>
 #include <set>
-#include <sys/syscall.h>
-#include <unistd.h>
 
 namespace bucket_sync
 {
@@ -110,25 +106,12 @@ bool CopyTargetTree(const std::filesystem::path &target,
 bool SwapDirectories(const std::filesystem::path &left,
                      const std::filesystem::path &right, std::string &error)
 {
-#ifndef RENAME_EXCHANGE
-    constexpr unsigned kRenameExchange = 1u << 1;
-#else
-    constexpr unsigned kRenameExchange = RENAME_EXCHANGE;
-#endif
-#if defined(__linux__) && defined(SYS_renameat2)
-    const long rc = ::syscall(SYS_renameat2, AT_FDCWD, left.c_str(), AT_FDCWD,
-                              right.c_str(), kRenameExchange);
-    if (rc == 0)
+    Result<void> exchanged = platform::ExchangeDirectories(left, right);
+    if (exchanged)
         return true;
     error = "cannot atomically swap " + PathString(left) + " and " +
-            PathString(right) + ": " + std::strerror(errno);
+            PathString(right) + ": " + exchanged.error().Format();
     return false;
-#else
-    (void)left;
-    (void)right;
-    error = "atomic directory exchange is not supported on this platform";
-    return false;
-#endif
 }
 
 bool BuildArchiveManifest(

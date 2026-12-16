@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
-#include <filesystem>
 #include <string>
 
 namespace bucket_sync
@@ -47,11 +46,10 @@ std::string PercentText(double percent)
 
 } // namespace
 
-void StatusView::RenderStatus(const ProgressSnapshot &snapshot,
-                              std::string_view current_key, char *buffer,
+void StatusView::RenderStatus(const StatusViewModel &view, char *buffer,
                               std::size_t maxlen)
 {
-    (void)current_key;
+    const ProgressSnapshot &snapshot = view.progress;
     const std::string overall_bar =
         FormatProgressBar(snapshot.Percent(), 20);
     const std::string state(ToString(snapshot.state));
@@ -81,10 +79,11 @@ void StatusView::RenderStatus(const ProgressSnapshot &snapshot,
     std::snprintf(buffer, maxlen, "%s", text.c_str());
 }
 
-void StatusView::RenderCurrentStatus(const ProgressSnapshot &snapshot,
-                                     std::string_view current_key, char *buffer,
+void StatusView::RenderCurrentStatus(const StatusViewModel &view, char *buffer,
                                      std::size_t maxlen)
 {
+    const ProgressSnapshot &snapshot = view.progress;
+    const std::string &current_key = view.current_key;
     if (snapshot.files_total == 0 || current_key.empty())
     {
         if (maxlen > 0)
@@ -116,37 +115,25 @@ void StatusView::RenderCurrentStatus(const ProgressSnapshot &snapshot,
     std::snprintf(buffer, maxlen, "%s", text.c_str());
 }
 
-int StatusView::RenderFileStatus(const SyncConfig &config, int index,
-                                 char *buffer, std::size_t maxlen)
+int StatusView::RenderFileStatus(const FileStatusViewModel &view, char *buffer,
+                                 std::size_t maxlen)
 {
-    if (index < 0 || static_cast<std::size_t>(index) >= config.files.size())
+    if (!view.available)
     {
-        std::snprintf(buffer, maxlen, "[%d] unavailable", index);
+        std::snprintf(buffer, maxlen, "[%d] unavailable", view.index);
         return 0;
     }
 
-    const SyncEntry &entry = config.files[static_cast<std::size_t>(index)];
-    const std::filesystem::path target =
-        config.options.root / entry.destination.path;
-    const std::filesystem::path part =
-        std::filesystem::path(target.string() + ".part");
-    std::error_code ec;
-    const bool local = std::filesystem::exists(target, ec);
-    const std::uintmax_t local_size =
-        local ? std::filesystem::file_size(target, ec) : 0;
-    const bool partial = std::filesystem::exists(part, ec);
-    const std::uintmax_t part_size =
-        partial ? std::filesystem::file_size(part, ec) : 0;
-
     std::snprintf(
         buffer, maxlen,
-        "[%d] %s -> %s | local %s %s | part %s %s | %s | sync %s", index,
-        SourceName(entry.source).c_str(),
-        entry.destination.path.string().c_str(), local ? "yes" : "no",
-        HumanBytes(local_size).c_str(), partial ? "yes" : "no",
-        HumanBytes(part_size).c_str(),
-        entry.destination.renamed ? "rename" : "overwrite",
-        entry.sync ? "on" : "off");
+        "[%d] %s -> %s | local %s %s | part %s %s | %s | sync %s",
+        view.index, view.source.c_str(), view.destination.c_str(),
+        view.local_exists ? "yes" : "no",
+        HumanBytes(view.local_size).c_str(),
+        view.partial_exists ? "yes" : "no",
+        HumanBytes(view.partial_size).c_str(),
+        view.renamed ? "rename" : "overwrite",
+        view.sync_enabled ? "on" : "off");
     return 1;
 }
 

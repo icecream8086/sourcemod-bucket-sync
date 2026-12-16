@@ -1,6 +1,7 @@
 #pragma once
 
 #include "bucket_sync/config.h"
+#include "bucket_sync/strong_keys.h"
 
 #include <filesystem>
 #include <string>
@@ -18,14 +19,14 @@ public:
     explicit TargetPolicy(const SyncConfig &config);
 
     // Normalized final target: dest, or dest/<archive-stem> when enabled.
-    [[nodiscard]] std::filesystem::path target(const SyncEntry &entry) const;
+    [[nodiscard]] TargetPath target(const SyncEntry &entry) const;
 
     // Sibling temp directory names derived from the normalized target.
     [[nodiscard]] std::filesystem::path staging(const SyncEntry &entry) const;
     [[nodiscard]] std::filesystem::path merge(const SyncEntry &entry) const;
 
     // Manifest key relative to the sync root.
-    [[nodiscard]] std::string state_key(const std::filesystem::path &target) const;
+    [[nodiscard]] StateKey state_key(const std::filesystem::path &target) const;
 
     // Archive basename and suffix-stripped stem used for the optional subdir.
     [[nodiscard]] std::string archive_name(const SyncEntry &entry) const;

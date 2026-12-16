@@ -4,6 +4,7 @@
 #include "bucket_sync/download/target_policy.h"
 #include "bucket_sync/maintenance/archive_gc.h"
 #include "bucket_sync/maintenance/fs_ops.h"
+#include "bucket_sync/ownership_repository.h"
 #include "bucket_sync/sha256.h"
 #include "bucket_sync/state_store.h"
 
@@ -26,13 +27,54 @@ namespace
 
 using namespace maintenance_internal;
 
+void AddIssue(MaintenanceReport &report, MaintenanceIssueKind kind,
+              std::string context, std::string message)
+{
+    if (message.empty())
+        return;
+    report.issues.push_back(
+        {kind, std::move(context), std::move(message)});
+}
+
 } // namespace
 
-std::size_t CleanupPartialFiles(
-    const SyncConfig &config, std::string &error,
+Result<CleanPlan> PlanClean(const SyncConfig &config)
+{
+    if (config.options.root.empty())
+        return Fail(ErrorKind::InvalidArgument,
+                    "clean plan requires a game root");
+    CleanPlan plan;
+    TargetPolicy targets(config);
+    for (const SyncEntry &entry : config.files)
+    {
+        const std::filesystem::path target = targets.target(entry);
+        plan.configured_targets.insert(target.lexically_normal());
+        if (entry.extract != ExtractMode::None)
+            plan.configured_archive_keys.insert(SourceName(entry.source));
+        if (entry.destination.kind == DestinationKind::Directory)
+            plan.collections.push_back(
+                config.options.root / entry.destination.path);
+    }
+    plan.config = config;
+    return plan;
+}
+
+Result<PrunePlan> PlanPrune(const SyncConfig &config)
+{
+    if (config.options.root.empty())
+        return Fail(ErrorKind::InvalidArgument,
+                    "prune plan requires a game root");
+    PrunePlan plan;
+    plan.config = config;
+    return plan;
+}
+
+MaintenanceReport ExecuteClean(
+    const CleanPlan &plan, OwnershipUnitOfWork &ownership,
     const std::function<bool(std::string_view)> &still_configured)
 {
-    std::string cleanup_error;
+    const SyncConfig &config = plan.config;
+    MaintenanceReport report;
     std::size_t removed = 0;
     const std::filesystem::path &root = config.options.root;
     TargetPolicy targets(config);
@@ -40,42 +82,23 @@ std::size_t CleanupPartialFiles(
     // Remote collection parts are committed independently, so the entries
     // alone cannot name their sidecars. The state manifest records every part
     // with its URL as identity; use those destinations to find the leftovers.
-    StateStore state(config.options.state_path);
+    StateStore &state = ownership.State();
     std::vector<std::string> remote_targets;
-    if (state.HasPath())
+    for (const auto &[dest, record] : state.Entries())
     {
-        std::string state_cleanup_error;
-        if (state.Load(state_cleanup_error))
-        {
-            for (const auto &[dest, record] : state.Entries())
-            {
-                if (IsRemotePartKey(record.key))
-                    remote_targets.push_back(dest);
-            }
-        }
-        else
-        {
-            cleanup_error = "cannot read state manifest: " + state_cleanup_error;
-        }
+        if (IsRemotePartKey(record.key))
+            remote_targets.push_back(dest);
     }
 
-    std::set<std::string> configured_archive_keys;
-    for (const SyncEntry &entry : config.files)
-    {
-        if (entry.extract != ExtractMode::None)
-            configured_archive_keys.insert(SourceName(entry.source));
-    }
-
-    std::set<std::filesystem::path> configured_targets;
-    for (const SyncEntry &entry : config.files)
-        configured_targets.insert(targets.target(entry).lexically_normal());
-
-    ArchiveManifestStore manifests(
-        ArchiveManifestDirectory(config.options.state_path));
+    ArchiveManifestStore manifests = ownership.Manifests();
     bool archive_state_changed = false;
+    std::string archive_error;
     const std::size_t reclaimed = ReclaimOrphanArchives(
-        config, state, manifests, configured_archive_keys, configured_targets,
-        still_configured, archive_state_changed, cleanup_error);
+        config, state, manifests, plan.configured_archive_keys,
+        plan.configured_targets,
+        still_configured, archive_state_changed, archive_error);
+    AddIssue(report, MaintenanceIssueKind::ArchiveManifest, "archive gc",
+             std::move(archive_error));
     removed += reclaimed;
     for (const SyncEntry &entry : config.files)
     {
@@ -84,7 +107,12 @@ std::size_t CleanupPartialFiles(
         {
             // File destinations own the sidecars next to the target file.
             for (const auto &path : PartialSidecars(target))
-                removed += RemoveSidecar(path, cleanup_error);
+            {
+                std::string sidecar_error;
+                removed += RemoveSidecar(path, sidecar_error);
+                AddIssue(report, MaintenanceIssueKind::Remove, path.string(),
+                         std::move(sidecar_error));
+            }
             continue;
         }
 
@@ -94,13 +122,19 @@ std::size_t CleanupPartialFiles(
         const auto merge = TargetPolicy::merge_for(target);
         const auto group = std::filesystem::path(target.string() + ".group.tmp");
         const auto remove_staging = [&](const std::filesystem::path &path) {
-            if (configured_targets.contains(path.lexically_normal()))
+            if (plan.configured_targets.contains(path.lexically_normal()))
             {
-                cleanup_error = "refusing to clean a staging path that is "
-                                "another entry's target: " + path.string();
+                AddIssue(report, MaintenanceIssueKind::Ownership, path.string(),
+                         "refusing to clean a staging path that is another "
+                         "entry's target");
                 return std::size_t{0};
             }
-            return RemoveExtractionStaging(path, cleanup_error);
+            std::string staging_error;
+            const std::size_t count =
+                RemoveExtractionStaging(path, staging_error);
+            AddIssue(report, MaintenanceIssueKind::Remove, path.string(),
+                     std::move(staging_error));
+            return count;
         };
         removed += remove_staging(staging);
         removed += remove_staging(merge);
@@ -109,55 +143,47 @@ std::size_t CleanupPartialFiles(
 
     // Only clean sidecars that belong to a configured directory destination;
     // a stale manifest must not reach outside the sync map.
-    std::vector<std::filesystem::path> collections;
-    for (const SyncEntry &entry : config.files)
-    {
-        if (entry.destination.kind == DestinationKind::Directory)
-            collections.push_back(root / entry.destination.path);
-    }
     for (const std::string &dest : remote_targets)
     {
         const std::filesystem::path target = root / std::filesystem::path(dest);
         const bool in_collection =
-            std::any_of(collections.begin(), collections.end(),
+            std::any_of(plan.collections.begin(), plan.collections.end(),
                         [&](const std::filesystem::path &dir) {
                             return IsUnderRoot(dir, target);
                         });
         if (!in_collection)
             continue;
         for (const auto &path : PartialSidecars(target))
-            removed += RemoveSidecar(path, cleanup_error);
+        {
+            std::string sidecar_error;
+            removed += RemoveSidecar(path, sidecar_error);
+            AddIssue(report, MaintenanceIssueKind::Remove, path.string(),
+                     std::move(sidecar_error));
+        }
     }
     if (archive_state_changed)
     {
-        std::string save_error;
-        if (!state.Save(save_error))
-            cleanup_error = "cannot save state manifest after archive GC: " +
-                            save_error;
+        Result<void> saved = ownership.Commit();
+        if (!saved)
+            AddIssue(report, MaintenanceIssueKind::Save, "state",
+                     saved.error().Format());
     }
-    if (!cleanup_error.empty())
-        error = std::move(cleanup_error);
-    return removed;
+    report.removed = removed;
+    return report;
 }
 
-std::size_t PruneDownloadedFiles(const SyncConfig &config, std::string &error)
+MaintenanceReport ExecutePrune(const PrunePlan &plan,
+                               OwnershipUnitOfWork &ownership)
 {
-    std::string prune_error;
+    const SyncConfig &config = plan.config;
+    MaintenanceReport report;
     std::size_t removed = 0;
     const std::filesystem::path &root = config.options.root;
     TargetPolicy targets(config);
 
-    StateStore state(config.options.state_path);
-    bool state_loaded = false;
+    StateStore &state = ownership.State();
+    const bool state_loaded = ownership.HasPath();
     bool state_changed = false;
-    if (state.HasPath())
-    {
-        std::string state_prune_error;
-        if (state.Load(state_prune_error))
-            state_loaded = true;
-        else
-            prune_error = "cannot read state manifest: " + state_prune_error;
-    }
 
     for (const SyncEntry &entry : config.files)
     {
@@ -168,7 +194,9 @@ std::size_t PruneDownloadedFiles(const SyncConfig &config, std::string &error)
             if (std::filesystem::remove(target, ec))
                 ++removed;
             else if (ec)
-                prune_error = "cannot remove " + target.string() + ": " + ec.message();
+                AddIssue(report, MaintenanceIssueKind::Remove,
+                         target.string(),
+                         "cannot remove target: " + ec.message());
             continue;
         }
 
@@ -182,16 +210,21 @@ std::size_t PruneDownloadedFiles(const SyncConfig &config, std::string &error)
                     : target.lexically_normal().string();
 
             const StateStore::ArchiveEntries *records = nullptr;
-            ArchiveManifestStore manifests(
-                ArchiveManifestDirectory(config.options.state_path));
+            ArchiveManifestStore manifests = ownership.Manifests();
             StateStore::ArchiveEntries manifest_entries;
-            std::string manifest_error;
-            if (manifests.HasPath() &&
-                !manifests.Load(target, manifest_entries, manifest_error))
+            if (manifests.HasPath())
             {
-                prune_error = "cannot read archive manifest: " + manifest_error;
-                continue;
+                Result<StateStore::ArchiveEntries> loaded_manifest =
+                    ownership.LoadArchiveManifest(target);
+                if (!loaded_manifest)
+                {
+                    AddIssue(report, MaintenanceIssueKind::ArchiveManifest,
+                             target.string(), loaded_manifest.error().Format());
+                    continue;
+                }
+                manifest_entries = std::move(*loaded_manifest);
             }
+            std::string manifest_error;
             if (!manifest_entries.empty())
                 records = &manifest_entries;
 
@@ -212,11 +245,14 @@ std::size_t PruneDownloadedFiles(const SyncConfig &config, std::string &error)
                         keys.push_back(key);
                 }
 
-                std::string target_generation;
+                TargetGeneration target_generation;
                 if (!ReadArchiveGenerationMarker(target, target_generation,
                                                  manifest_error))
                 {
-                    prune_error = manifest_error;
+                    AddIssue(report, MaintenanceIssueKind::ArchiveManifest,
+                             target.string(),
+                             "cannot read archive generation: " +
+                                 manifest_error);
                     continue;
                 }
                 bool generation_ok = true;
@@ -225,12 +261,13 @@ std::size_t PruneDownloadedFiles(const SyncConfig &config, std::string &error)
                     const auto found = records->find(key);
                     if (found == records->end() || !found->second.managed_files)
                         continue;
-                    if (found->second.target_generation.empty() ||
+                    if (found->second.target_generation.Empty() ||
                         found->second.target_generation != target_generation)
                     {
-                        prune_error =
-                            "archive manifest generation mismatch for " +
-                            target.string();
+                        AddIssue(report,
+                                 MaintenanceIssueKind::GenerationMismatch,
+                                 target.string(),
+                                 "archive manifest generation mismatch");
                         generation_ok = false;
                         break;
                     }
@@ -252,8 +289,11 @@ std::size_t PruneDownloadedFiles(const SyncConfig &config, std::string &error)
                         const std::filesystem::path path = target / name;
                         if (!IsSafeRemovePath(target, path))
                         {
-                            prune_error = "refusing archive prune path outside target: " +
-                                    path.string();
+                            AddIssue(report, MaintenanceIssueKind::Ownership,
+                                     target.string(),
+                                     "refusing archive prune path outside "
+                                     "target: " +
+                                         path.string());
                             failed = true;
                             continue;
                         }
@@ -278,9 +318,11 @@ std::size_t PruneDownloadedFiles(const SyncConfig &config, std::string &error)
                                 if (!hash_error.empty() ||
                                     actual != file.sha256)
                                 {
-                                    prune_error =
-                                        "archive manifest object changed: " +
-                                        path.string();
+                                    AddIssue(report,
+                                             MaintenanceIssueKind::Ownership,
+                                             target.string(),
+                                             "archive manifest object changed: " +
+                                                 path.string());
                                     failed = true;
                                     continue;
                                 }
@@ -289,15 +331,21 @@ std::size_t PruneDownloadedFiles(const SyncConfig &config, std::string &error)
                                 ++removed;
                             else if (ec)
                             {
-                                prune_error = "cannot remove " + path.string() + ": " +
-                                        ec.message();
+                                AddIssue(report,
+                                         MaintenanceIssueKind::Remove,
+                                         target.string(),
+                                         "cannot remove " + path.string() +
+                                             ": " + ec.message());
                                 failed = true;
                             }
                         }
                         else if (ec)
                         {
-                            prune_error = "cannot inspect " + path.string() + ": " +
-                                    ec.message();
+                            AddIssue(report,
+                                     MaintenanceIssueKind::Remove,
+                                     target.string(),
+                                     "cannot inspect " + path.string() + ": " +
+                                         ec.message());
                             failed = true;
                         }
                     }
@@ -324,9 +372,12 @@ std::size_t PruneDownloadedFiles(const SyncConfig &config, std::string &error)
                     for (const std::string &key : keys)
                     {
                         std::string remove_error;
-                        if (!manifests.Remove(target, key, remove_error))
+                        if (!manifests.Remove(target, ArchiveKey(key),
+                                              remove_error))
                         {
-                            prune_error = remove_error;
+                            AddIssue(report,
+                                     MaintenanceIssueKind::ArchiveManifest,
+                                     target.string(), std::move(remove_error));
                             failed = true;
                             break;
                         }
@@ -353,8 +404,9 @@ std::size_t PruneDownloadedFiles(const SyncConfig &config, std::string &error)
             // directory contents. Refuse even for an explicit dedicated
             // subdirectory: an unrelated VPK must never be swept up by a
             // whole-tree delete.
-            prune_error = "refusing to prune archive dest " + target.string() +
-                    " without a managed manifest";
+            AddIssue(report, MaintenanceIssueKind::Ownership, target.string(),
+                     "refusing to prune archive dest without a managed "
+                     "manifest");
             continue;
         }
 
@@ -379,8 +431,10 @@ std::size_t PruneDownloadedFiles(const SyncConfig &config, std::string &error)
                     ++removed;
                 else if (ec)
                 {
-                    prune_error = "cannot remove " + path.string() + ": " +
-                            ec.message();
+                    AddIssue(report, MaintenanceIssueKind::Remove,
+                             target.string(),
+                             "cannot remove " + path.string() + ": " +
+                                 ec.message());
                     removed_ok = false;
                 }
             }
@@ -398,13 +452,77 @@ std::size_t PruneDownloadedFiles(const SyncConfig &config, std::string &error)
 
     if (state_changed)
     {
-        std::string state_prune_error;
-        if (!state.Save(state_prune_error))
-            prune_error = "cannot save state manifest: " + state_prune_error;
+        Result<void> saved = ownership.Commit();
+        if (!saved)
+            AddIssue(report, MaintenanceIssueKind::Save, "state",
+                     saved.error().Format());
     }
-    if (!prune_error.empty())
-        error = std::move(prune_error);
-    return removed;
+    report.removed = removed;
+    return report;
+}
+
+std::string MaintenanceReport::Summary() const
+{
+    std::string text;
+    for (const MaintenanceIssue &issue : issues)
+    {
+        if (!text.empty())
+            text += "; ";
+        if (!issue.context.empty())
+            text += issue.context + ": ";
+        text += issue.message;
+    }
+    return text;
+}
+
+MaintenanceReport CleanupPartialFilesReport(
+    const SyncConfig &config,
+    const std::function<bool(std::string_view)> &still_configured)
+{
+    const Result<CleanPlan> plan = PlanClean(config);
+    if (!plan)
+    {
+        MaintenanceReport report;
+        report.issues.push_back(
+            {MaintenanceIssueKind::Other, "clean plan", plan.error().Format()});
+        return report;
+    }
+    OwnershipUnitOfWork ownership(
+        OwnershipRepository(config.options.state_path));
+    Result<void> opened = ownership.Open();
+    if (!opened)
+    {
+        MaintenanceReport report;
+        report.issues.push_back(
+            {MaintenanceIssueKind::StateManifest, "state",
+             opened.error().Format()});
+        return report;
+    }
+    return ExecuteClean(*plan, ownership, still_configured);
+}
+
+MaintenanceReport PruneDownloadedFilesReport(const SyncConfig &config)
+{
+    const Result<PrunePlan> plan = PlanPrune(config);
+    if (!plan)
+    {
+        MaintenanceReport report;
+        report.issues.push_back(
+            {MaintenanceIssueKind::Other, "prune plan", plan.error().Format()});
+        return report;
+    }
+    OwnershipUnitOfWork ownership(
+        OwnershipRepository(config.options.state_path));
+    Result<void> opened = ownership.Open();
+    if (!opened)
+    {
+        MaintenanceReport report;
+        report.issues.push_back(
+            {MaintenanceIssueKind::StateManifest, "state",
+             opened.error().Format()});
+        return report;
+    }
+    return ExecutePrune(*plan, ownership);
 }
 
 

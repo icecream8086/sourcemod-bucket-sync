@@ -99,6 +99,8 @@ ARG LIBARCHIVE_SHA256=a3dc0872b1b39da34dc18ef1b944f0f11ffd37425d70ae04be679279f1
 ARG LIBSSL_DEV_VERSION=3.0.22-1~deb12u2
 ARG CURL_VERSION=8.11.1
 ARG CURL_SHA256=c7ca7db48b0909743eaef34250da02c19bc61d4f1dcedd6603f109409536ab56
+ARG LIBUV_VERSION=1.49.2
+ARG LIBUV_SHA256=388ffcf3370d4cf7c4b3a3205504eea06c4be5f9e80d2ab32d19f8235accc1cf
 
 # Build a minimal static 32-bit archive stack. Only zlib + zstd filters are
 # enabled; bzip2/lzma/lz4/openssl/xml are disabled so the extension links
@@ -229,6 +231,7 @@ RUN --mount=type=cache,target=/download-cache,sharing=shared \
     mkdir -p /opt/http-deps/lib /opt/http-deps/include /opt/http-deps/src; \
     cp -a /usr/lib/i386-linux-gnu/libssl.a /usr/lib/i386-linux-gnu/libcrypto.a /opt/http-deps/lib/; \
     cp -a /usr/include/openssl /opt/http-deps/include/; \
+    cp -a /usr/include/i386-linux-gnu/openssl/. /opt/http-deps/include/openssl/; \
     cd /opt/http-deps/src; \
     fetch "curl-${CURL_VERSION}.tar.xz" \
         "https://curl.se/download/curl-${CURL_VERSION}.tar.xz" "${CURL_SHA256}"; \
@@ -284,6 +287,61 @@ RUN --mount=type=cache,target=/download-cache,sharing=shared \
          /opt/http-deps/lib/libcrypto.a; \
     ls -l /opt/http-deps/lib
 
+# Build a static 32-bit libuv for the platform/FileIo, DynamicLibrary and
+# MemoryStats ports. Business modules never include uv.h directly; the
+# platform adapter is the only consumer.
+RUN --mount=type=cache,target=/download-cache,sharing=shared \
+    set -eux; \
+    download() { \
+        name="$1"; url="$2"; \
+        if [ ! -s "/download-cache/$name" ]; then \
+            aria2c -x16 -s16 -c --dir=/download-cache -o "$name" \
+                --auto-file-renaming=false --allow-overwrite=true \
+                --retry-wait=5 --max-tries=5 --timeout=60 "$url" \
+                || curl -fL --retry 20 --retry-all-errors --retry-delay 5 \
+                    --connect-timeout 30 --speed-time 120 --speed-limit 1024 \
+                    -o "/download-cache/$name" "$url"; \
+        fi; \
+        cp "/download-cache/$name" "$name"; \
+    }; \
+    fetch() { \
+        name="$1"; url="$2"; sha="$3"; \
+        for attempt in 1 2 3; do \
+            download "$name" "$url"; \
+            if echo "$sha  $name" | sha256sum -c -; then return 0; fi; \
+            rm -f "/download-cache/$name" "$name"; \
+        done; \
+        return 1; \
+    }; \
+    mkdir -p /opt/platform-deps/src; \
+    cd /opt/platform-deps/src; \
+    fetch "libuv-${LIBUV_VERSION}.tar.gz" \
+        "https://github.com/libuv/libuv/archive/refs/tags/v${LIBUV_VERSION}.tar.gz" \
+        "${LIBUV_SHA256}"; \
+    tar xzf "libuv-${LIBUV_VERSION}.tar.gz"; \
+    cmake -S "libuv-${LIBUV_VERSION}" -B libuv-build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_C_FLAGS="-m32 -fPIC" \
+        -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+        -DLIBUV_BUILD_SHARED=OFF \
+        -DLIBUV_BUILD_TESTS=OFF \
+        -DLIBUV_BUILD_BENCH=OFF \
+        -DCMAKE_INSTALL_PREFIX=/opt/platform-deps \
+        -DCMAKE_INSTALL_LIBDIR=lib; \
+    cmake --build libuv-build -j"$(nproc)"; \
+    cmake --install libuv-build; \
+    cd /; \
+    rm -rf /opt/platform-deps/src; \
+    test -f /opt/platform-deps/lib/libuv.a; \
+    test -f /opt/platform-deps/include/uv.h; \
+    obj=$(ar t /opt/platform-deps/lib/libuv.a | sed -n '1p'); \
+    ( cd /tmp && ar x /opt/platform-deps/lib/libuv.a "$obj" \
+        && file "$obj" | grep 'ELF 32-bit.*Intel 80386' >/dev/null \
+        && rm -f "$obj" ); \
+    readelf -h /opt/platform-deps/lib/libuv.a > /tmp/readelf-uv.out; \
+    grep 'Machine:.*Intel 80386' /tmp/readelf-uv.out >/dev/null; \
+    file /opt/platform-deps/lib/libuv.a
+
 
 # ------------------------------------------------------------------- final
 FROM toolchain
@@ -312,13 +370,15 @@ COPY --from=opendal /opt/opendal/libopendal_c.so /opt/opendal/libopendal_c.so
 
 COPY --from=deps /opt/archive-deps /opt/archive-deps
 COPY --from=deps /opt/http-deps /opt/http-deps
+COPY --from=deps /opt/platform-deps /opt/platform-deps
 
 RUN clang++ --version \
     && file /opt/opendal/libopendal_c.so \
     && test -f /opt/sdk/sourcemod/public/smsdk_ext.h \
     && test -f /opt/sdk/hl2sdk/lib/linux/libtier0_srv.so \
     && test -f /opt/archive-deps/lib/libarchive.a \
-    && test -f /opt/http-deps/lib/libcurl.a
+    && test -f /opt/http-deps/lib/libcurl.a \
+    && test -f /opt/platform-deps/lib/libuv.a
 
 WORKDIR /work
 CMD ["/bin/bash"]

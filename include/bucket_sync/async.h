@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include "bucket_sync/guarded_task.h"
 #include <condition_variable>
 #include <cstddef>
 #include <deque>
@@ -74,7 +75,8 @@ class WorkerPool
 public:
     using Task = std::function<void(CancellationToken &)>;
 
-    WorkerPool(unsigned threads, std::size_t queue_capacity);
+    WorkerPool(unsigned threads, std::size_t queue_capacity,
+               ExceptionHandler exception_handler = {});
     ~WorkerPool();
 
     WorkerPool(const WorkerPool &) = delete;
@@ -102,6 +104,7 @@ private:
     std::condition_variable wake_;
     std::deque<Task> queue_;
     std::size_t capacity_;
+    ExceptionHandler exception_handler_;
     std::vector<std::jthread> workers_;
 };
 

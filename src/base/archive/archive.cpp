@@ -3,6 +3,8 @@
 #endif
 
 #include "bucket_sync/archive.h"
+#include "bucket_sync/guarded_task.h"
+#include "bucket_sync/platform/file_io.h"
 #include "bucket_sync/unique_fd.h"
 
 #include <archive.h>
@@ -11,16 +13,13 @@
 #include <zstd.h>
 
 #include <atomic>
-#include <cerrno>
 #include <condition_variable>
 #include <cstring>
 #include <deque>
-#include <fcntl.h>
 #include <locale.h>
 #include <mutex>
 #include <string_view>
 #include <thread>
-#include <unistd.h>
 #include <vector>
 
 namespace bucket_sync
@@ -90,7 +89,12 @@ struct ArchiveExtractor::Impl
                  ": " + ec.message());
             return;
         }
-        worker_ = std::jthread([this] { Run(); });
+        worker_ = std::jthread([this] {
+            RunGuarded("archive worker", [this] { Run(); },
+                       [this](std::string_view message) {
+                           SetError(std::string(message));
+                       });
+        });
     }
 
     ~Impl()
@@ -315,12 +319,15 @@ private:
             return false;
         }
 
-        UniqueFd fd(::open(target.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644));
-        if (!fd)
+        Result<platform::FileHandle> opened = platform::OpenFile(
+            target, platform::FileOpenMode::WriteOnlyCreateTruncate);
+        if (!opened)
         {
-            SetError("cannot open " + target.string() + ": " + std::strerror(errno));
+            SetError("cannot open " + target.string() + ": " +
+                     opened.error().Format());
             return false;
         }
+        UniqueFd fd = std::move(*opened);
 
         bool ok = true;
         while (true)
@@ -345,22 +352,21 @@ private:
             const std::span<const char> bytes(
                 static_cast<const char *>(buffer), size);
 #pragma clang diagnostic pop
-            std::size_t written_total = 0;
-            la_int64_t position = offset;
-            while (ok && written_total < bytes.size())
+            if (offset < 0)
             {
-                const std::span<const char> chunk = bytes.subspan(written_total);
-                const ssize_t written =
-                    ::pwrite(fd.Get(), chunk.data(), chunk.size(),
-                             static_cast<off_t>(position + written_total));
-                if (written <= 0)
-                {
-                    SetError("write " + target.string() + ": " +
-                         std::strerror(errno));
-                    ok = false;
-                    break;
-                }
-                written_total += static_cast<std::size_t>(written);
+                SetError("write " + target.string() + ": negative offset");
+                ok = false;
+                break;
+            }
+            const std::span<const std::byte> data = std::as_bytes(bytes);
+            Result<void> written = platform::WriteAt(
+                fd, static_cast<std::uint64_t>(offset), data);
+            if (!written)
+            {
+                SetError("write " + target.string() + ": " +
+                         written.error().Format());
+                ok = false;
+                break;
             }
             if (!ok)
                 break;

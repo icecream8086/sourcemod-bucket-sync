@@ -5,31 +5,38 @@
 namespace bucket_sync
 {
 
-void ConfigStore::SetPaths(std::filesystem::path config_path,
-                           std::filesystem::path game_root)
+void ConfigStore::SetRuntimePaths(RuntimePaths paths)
 {
     std::lock_guard lock(mutex_);
-    config_path_ = std::move(config_path);
-    game_root_ = std::move(game_root);
+    runtime_paths_ = std::move(paths);
 }
 
 bool ConfigStore::Load(ConfigError &error)
 {
-    std::filesystem::path config_path;
-    std::filesystem::path game_root;
+    RuntimePaths paths;
     {
         std::lock_guard lock(mutex_);
-        config_path = config_path_;
-        game_root = game_root_;
+        paths = runtime_paths_;
     }
 
-    auto loaded = LoadConfig(config_path, game_root, error);
+    if (!paths.Valid())
+    {
+        error.message = "runtime paths are incomplete";
+        error.line = 0;
+        error.column = 0;
+        std::lock_guard lock(mutex_);
+        config_.reset();
+        return false;
+    }
+
+    auto loaded = LoadConfig(paths.config_file, paths.game_root, error);
     std::lock_guard lock(mutex_);
     if (!loaded)
     {
         config_.reset();
         return false;
     }
+    loaded->options.state_path = std::move(paths.state_file);
     config_ = std::move(loaded);
     return true;
 }

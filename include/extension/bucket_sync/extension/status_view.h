@@ -1,7 +1,6 @@
 #pragma once
 
-#include "bucket_sync/config.h"
-#include "bucket_sync/progress.h"
+#include "bucket_sync/extension/status_view_model.h"
 
 #include <cstddef>
 #include <string_view>
@@ -14,19 +13,17 @@ namespace bucket_sync
 class StatusView
 {
 public:
-    static void RenderStatus(const ProgressSnapshot &snapshot,
-                             std::string_view current_key, char *buffer,
+    static void RenderStatus(const StatusViewModel &view, char *buffer,
                              std::size_t maxlen);
 
     // Current-file line, deliberately separate so the plugin can print it on
     // its own console line instead of gluing two bars together.
-    static void RenderCurrentStatus(const ProgressSnapshot &snapshot,
-                                    std::string_view current_key, char *buffer,
+    static void RenderCurrentStatus(const StatusViewModel &view, char *buffer,
                                     std::size_t maxlen);
 
     // Returns 1 when the entry exists, 0 when it is unavailable.
-    static int RenderFileStatus(const SyncConfig &config, int index,
-                                char *buffer, std::size_t maxlen);
+    static int RenderFileStatus(const FileStatusViewModel &view, char *buffer,
+                                std::size_t maxlen);
 };
 
 } // namespace bucket_sync

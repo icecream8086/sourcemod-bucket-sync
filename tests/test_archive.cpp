@@ -619,9 +619,8 @@ int main()
             bucket_sync::ChunkedDownloader shared_downloader(
                 backend, config, shared_progress, shared_token, {}, false);
             const auto shared_result = shared_downloader.Run();
-            std::string shared_prune_error;
-            (void)bucket_sync::PruneDownloadedFiles(config,
-                                                    shared_prune_error);
+            const auto shared_prune_report =
+                bucket_sync::PruneDownloadedFilesReport(config);
             ok = static_cast<bool>(shared_result) &&
                  !std::filesystem::exists(config.options.root /
                                           "addons/shared/victim.txt") &&
@@ -629,7 +628,7 @@ int main()
                      "keep";
             if (!ok)
                 std::cerr << "archive prune removed unrelated shared files: "
-                          << shared_prune_error << '\n';
+                          << shared_prune_report.Summary() << '\n';
         }
 
         if (ok)
@@ -702,8 +701,8 @@ int main()
 
         if (ok)
         {
-            std::string prune_error;
-            (void)bucket_sync::PruneDownloadedFiles(config, prune_error);
+            const auto prune_report =
+                bucket_sync::PruneDownloadedFilesReport(config);
             ok = !std::filesystem::exists(config.options.root /
                                           "addons/shared/a.txt") &&
                  !std::filesystem::exists(config.options.root /
@@ -711,7 +710,8 @@ int main()
                  ReadText(config.options.root / "addons/shared/keep.txt") ==
                      "keep";
             if (!ok)
-                std::cerr << "group prune failed: " << prune_error << '\n';
+                std::cerr << "group prune failed: " << prune_report.Summary()
+                          << '\n';
         }
 
         if (ok)
@@ -1038,22 +1038,22 @@ int main()
                 config.options.root / "addons/streamed.extract.tmp";
             std::filesystem::create_directories(staging / "leftover");
             std::ofstream(staging / "leftover" / "junk.txt") << "junk";
-            std::string clean_error;
-            (void)bucket_sync::CleanupPartialFiles(config, clean_error);
+            const auto clean_report =
+                bucket_sync::CleanupPartialFilesReport(config);
             ok = !std::filesystem::exists(staging);
             if (!ok)
                 std::cerr << "clean did not remove extraction staging: "
-                          << clean_error << '\n';
+                          << clean_report.Summary() << '\n';
 
-            std::string prune_error;
-            (void)bucket_sync::PruneDownloadedFiles(config, prune_error);
+            const auto prune_report =
+                bucket_sync::PruneDownloadedFilesReport(config);
             ok = ok && !std::filesystem::exists(
                            config.options.root / "addons/streamed/dir") &&
                  std::filesystem::exists(config.options.root / "addons/streamed");
             if (!ok)
                 std::cerr << "prune did not clean extracted contents while "
                              "preserving the shared root: "
-                          << prune_error << '\n';
+                          << prune_report.Summary() << '\n';
         }
     }
 

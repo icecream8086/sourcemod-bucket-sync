@@ -54,6 +54,18 @@ set(SM_SDK_DIR "" CACHE PATH "SourceMod source tree (contains public/ and source
 set(HL2SDK_DIR "" CACHE PATH "hl2sdk-l4d2 source tree")
 set(MMSOURCE_DIR "" CACHE PATH "metamod-source source tree")
 
+if(WIN32)
+    message(STATUS
+        "Windows scaffold: platform ports are fail-closed stubs; "
+        "production Windows extension support is not implemented yet "
+        "(see docs/WINDOWS-PORT.md)")
+    if(TEMPLATE_BUILD_EXTENSION)
+        message(FATAL_ERROR
+            "Windows extension build is not supported yet; configure with "
+            "-DTEMPLATE_BUILD_EXTENSION=OFF to build the scaffold/tests.")
+    endif()
+endif()
+
 # Static 32-bit archive stack built by containers/build/Containerfile.
 set(BUCKET_ARCHIVE_ROOT "/opt/archive-deps" CACHE PATH
     "Prefix with static libarchive/zstd/zlib (built by containers/build/Containerfile)")
@@ -131,20 +143,126 @@ find_package(Threads REQUIRED)
 target_link_libraries(bucket_sync_async PUBLIC Threads::Threads)
 template_warnings(bucket_sync_async)
 
-add_library(bucket_sync_core STATIC
+add_library(bucket_sync_platform STATIC)
+if(WIN32)
+    target_sources(bucket_sync_platform PRIVATE
+        src/platform/win32/stub.cpp)
+else()
+    find_path(BUCKET_LIBUV_INCLUDE_DIR uv.h
+        HINTS /opt/platform-deps/include)
+    find_library(BUCKET_LIBUV_LIBRARY NAMES uv libuv.a
+        HINTS /opt/platform-deps/lib)
+    if(BUCKET_LIBUV_INCLUDE_DIR AND BUCKET_LIBUV_LIBRARY)
+        add_library(bucket_libuv INTERFACE)
+        target_include_directories(bucket_libuv INTERFACE
+            "${BUCKET_LIBUV_INCLUDE_DIR}")
+        target_link_libraries(bucket_libuv INTERFACE
+            "${BUCKET_LIBUV_LIBRARY}" Threads::Threads)
+        set(BUCKET_LIBUV_TARGET bucket_libuv)
+    else()
+        include(FetchContent)
+        set(LIBUV_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+        set(LIBUV_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+        set(LIBUV_BUILD_BENCH OFF CACHE BOOL "" FORCE)
+        FetchContent_Declare(libuv
+            GIT_REPOSITORY https://github.com/libuv/libuv.git
+            GIT_TAG v1.49.2
+            GIT_SHALLOW TRUE)
+        FetchContent_MakeAvailable(libuv)
+        set(BUCKET_LIBUV_TARGET uv_a)
+    endif()
+    target_sources(bucket_sync_platform PRIVATE
+        src/platform/libuv/file_io.cpp
+        src/platform/libuv/dynamic_library.cpp
+        src/platform/libuv/memory_stats.cpp)
+    target_link_libraries(bucket_sync_platform PUBLIC
+        ${BUCKET_LIBUV_TARGET} Threads::Threads)
+endif()
+
+target_include_directories(bucket_sync_platform PUBLIC include)
+target_include_directories(bucket_sync_platform SYSTEM PUBLIC
+    third_party/tl_expected/include)
+target_compile_definitions(bucket_sync_platform PUBLIC _FILE_OFFSET_BITS=64)
+target_compile_features(bucket_sync_platform PRIVATE cxx_std_20)
+template_warnings(bucket_sync_platform)
+
+add_library(bucket_sync_config STATIC
     src/base/config/config.cpp
-    src/base/storage/backend.cpp
-    src/base/crypto/sha256.cpp
-    src/base/vpk/vpk.cpp
+    src/base/codec/url_codec.cpp
+    third_party/ada/ada.cpp)
+target_include_directories(bucket_sync_config PUBLIC include)
+target_include_directories(bucket_sync_config SYSTEM PRIVATE
+    third_party/tomlplusplus/include
+    third_party/ada)
+set_source_files_properties(third_party/ada/ada.cpp
+    PROPERTIES COMPILE_OPTIONS "-Wno-error")
+target_include_directories(bucket_sync_config SYSTEM PUBLIC
+    third_party/tl_expected/include)
+target_compile_definitions(bucket_sync_config PUBLIC _FILE_OFFSET_BITS=64)
+target_compile_definitions(bucket_sync_config PRIVATE TOML_EXCEPTIONS=0)
+target_compile_features(bucket_sync_config PRIVATE cxx_std_20)
+template_warnings(bucket_sync_config)
+
+if(TEMPLATE_ARCH STREQUAL "32")
+    find_path(BUCKET_OPENSSL_INCLUDE_DIR openssl/evp.h
+        HINTS /opt/http-deps/include NO_DEFAULT_PATH)
+    find_library(BUCKET_OPENSSL_CRYPTO_LIBRARY NAMES crypto
+        HINTS /opt/http-deps/lib NO_DEFAULT_PATH)
+    if(NOT BUCKET_OPENSSL_INCLUDE_DIR OR NOT BUCKET_OPENSSL_CRYPTO_LIBRARY)
+        message(FATAL_ERROR
+            "32-bit OpenSSL headers/libcrypto not found under /opt/http-deps")
+    endif()
+    add_library(bucket_openssl_crypto INTERFACE)
+    target_include_directories(bucket_openssl_crypto INTERFACE
+        "${BUCKET_OPENSSL_INCLUDE_DIR}")
+    target_link_libraries(bucket_openssl_crypto INTERFACE
+        "${BUCKET_OPENSSL_CRYPTO_LIBRARY}" Threads::Threads dl)
+    set(BUCKET_CRYPTO_OPENSSL_TARGET bucket_openssl_crypto)
+else()
+    find_package(OpenSSL REQUIRED)
+    set(BUCKET_CRYPTO_OPENSSL_TARGET OpenSSL::Crypto)
+endif()
+
+add_library(bucket_sync_crypto STATIC
+    src/base/crypto/sha256.cpp)
+target_include_directories(bucket_sync_crypto PUBLIC include)
+target_include_directories(bucket_sync_crypto SYSTEM PUBLIC
+    third_party/tl_expected/include)
+target_compile_definitions(bucket_sync_crypto PUBLIC _FILE_OFFSET_BITS=64)
+target_compile_features(bucket_sync_crypto PRIVATE cxx_std_20)
+target_link_libraries(bucket_sync_crypto PUBLIC
+    ${BUCKET_CRYPTO_OPENSSL_TARGET})
+template_warnings(bucket_sync_crypto)
+
+add_library(bucket_sync_state STATIC
     src/base/state/state_store.cpp
     src/base/state/archive_manifest.cpp
-    src/base/maintenance/maintenance.cpp
-    src/base/maintenance/fs_ops.cpp
-    src/base/maintenance/archive_gc.cpp
-    src/base/download/target_policy.cpp
-    src/base/codec/url_codec.cpp
+    src/base/state/ownership_repository.cpp
+    src/base/util/fsync.cpp)
+target_include_directories(bucket_sync_state PUBLIC include)
+target_include_directories(bucket_sync_state SYSTEM PRIVATE
+    third_party/nlohmann_json/include)
+target_include_directories(bucket_sync_state SYSTEM PUBLIC
+    third_party/tl_expected/include)
+target_compile_definitions(bucket_sync_state PUBLIC _FILE_OFFSET_BITS=64)
+target_compile_features(bucket_sync_state PRIVATE cxx_std_20)
+target_link_libraries(bucket_sync_state PUBLIC bucket_sync_crypto
+    bucket_sync_platform)
+template_warnings(bucket_sync_state)
+
+add_library(bucket_sync_util STATIC
     src/base/util/memory.cpp
-    src/base/util/fsync.cpp
+    src/base/vpk/vpk.cpp)
+target_include_directories(bucket_sync_util PUBLIC include)
+target_include_directories(bucket_sync_util SYSTEM PUBLIC
+    third_party/tl_expected/include)
+target_compile_definitions(bucket_sync_util PUBLIC _FILE_OFFSET_BITS=64)
+target_compile_features(bucket_sync_util PRIVATE cxx_std_20)
+target_link_libraries(bucket_sync_util PUBLIC bucket_sync_platform)
+template_warnings(bucket_sync_util)
+
+add_library(bucket_sync_download STATIC
+    src/base/download/target_policy.cpp
     src/base/download/downloader.cpp
     src/base/download/archive_sink.cpp
     src/base/download/archive_downloader.cpp
@@ -154,14 +272,43 @@ add_library(bucket_sync_core STATIC
     src/base/download/publisher.cpp
     src/base/download/resume_store.cpp
     src/base/download/retry.cpp
-    src/base/download/sequential.cpp
-    third_party/ada/ada.cpp
-    third_party/sha-ni/sha256_x86.cpp)
-target_include_directories(bucket_sync_core SYSTEM PRIVATE
-    third_party/sha-ni
-    third_party/ada)
-set_source_files_properties(third_party/ada/ada.cpp
-    PROPERTIES COMPILE_OPTIONS "-Wno-error")
+    src/base/download/sequential.cpp)
+target_include_directories(bucket_sync_download PUBLIC include)
+target_include_directories(bucket_sync_download SYSTEM PRIVATE
+    third_party/nlohmann_json/include)
+target_include_directories(bucket_sync_download SYSTEM PUBLIC
+    third_party/tl_expected/include)
+target_compile_definitions(bucket_sync_download PUBLIC _FILE_OFFSET_BITS=64)
+target_compile_features(bucket_sync_download PRIVATE cxx_std_20)
+target_link_libraries(bucket_sync_download PUBLIC
+    bucket_sync_config
+    bucket_sync_crypto
+    bucket_sync_state
+    bucket_sync_util
+    bucket_sync_platform
+    bucket_sync_async
+    bucket_sync_remote
+    dl)
+template_warnings(bucket_sync_download)
+
+add_library(bucket_sync_maintenance STATIC
+    src/base/maintenance/maintenance.cpp
+    src/base/maintenance/fs_ops.cpp
+    src/base/maintenance/archive_gc.cpp)
+target_include_directories(bucket_sync_maintenance PUBLIC include)
+target_include_directories(bucket_sync_maintenance SYSTEM PUBLIC
+    third_party/tl_expected/include)
+target_compile_definitions(bucket_sync_maintenance PUBLIC _FILE_OFFSET_BITS=64)
+target_compile_features(bucket_sync_maintenance PRIVATE cxx_std_20)
+target_link_libraries(bucket_sync_maintenance PUBLIC
+    bucket_sync_config
+    bucket_sync_crypto
+    bucket_sync_state
+    bucket_sync_download)
+template_warnings(bucket_sync_maintenance)
+
+add_library(bucket_sync_core STATIC
+    src/base/storage/backend.cpp)
 target_compile_definitions(bucket_sync_core PUBLIC _FILE_OFFSET_BITS=64)
 target_include_directories(bucket_sync_core PUBLIC include)
 set_source_files_properties(
@@ -198,7 +345,9 @@ target_include_directories(bucket_sync_core SYSTEM PRIVATE
     third_party/opendal/include)
 target_include_directories(bucket_sync_core SYSTEM PUBLIC
     third_party/tl_expected/include)
-target_link_libraries(bucket_sync_core PUBLIC dl bucket_sync_async)
+target_link_libraries(bucket_sync_core PUBLIC dl bucket_sync_async
+    bucket_sync_config bucket_sync_crypto bucket_sync_state bucket_sync_util
+    bucket_sync_download bucket_sync_maintenance bucket_sync_platform)
 target_compile_features(bucket_sync_core PRIVATE cxx_std_20)
 target_compile_definitions(bucket_sync_core PRIVATE TOML_EXCEPTIONS=0)
 template_warnings(bucket_sync_core)
@@ -275,6 +424,8 @@ if(BUCKET_ARCHIVE_TARGET)
     # The downloader owns the extraction dispatch; when the archive stack is
     # present it links the reader and compiles the archive path.
     target_link_libraries(bucket_sync_core PUBLIC bucket_sync_archive)
+    target_link_libraries(bucket_sync_download PUBLIC bucket_sync_archive)
+    target_compile_definitions(bucket_sync_download PUBLIC BUCKET_ARCHIVE_ENABLED=1)
     target_compile_definitions(bucket_sync_core PUBLIC BUCKET_ARCHIVE_ENABLED=1)
 endif()
 
@@ -353,6 +504,7 @@ template_warnings(bucket_sync_remote)
 
 if(TEMPLATE_BUILD_TESTS)
     enable_testing()
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
     set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
     set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
@@ -367,6 +519,10 @@ if(TEMPLATE_BUILD_TESTS)
     target_link_libraries(template_tests PRIVATE template_base)
     template_warnings(template_tests)
     add_test(NAME distance COMMAND template_tests)
+
+    add_test(NAME bucket_sync_module_boundaries
+             COMMAND Python3::Interpreter
+                     ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_module_boundaries.py)
 
     add_executable(smoke_dispatch tests/smoke_dispatch.cpp)
     target_link_libraries(smoke_dispatch PRIVATE template_base)
@@ -417,6 +573,11 @@ if(TEMPLATE_BUILD_TESTS)
     template_warnings(bucket_sync_progress_tests)
     add_test(NAME bucket_sync_progress COMMAND bucket_sync_progress_tests)
 
+
+    add_executable(bucket_sync_event_sink_tests tests/test_event_sink.cpp)
+    target_link_libraries(bucket_sync_event_sink_tests PRIVATE bucket_sync_core)
+    template_warnings(bucket_sync_event_sink_tests)
+    add_test(NAME bucket_sync_event_sink COMMAND bucket_sync_event_sink_tests)
     add_executable(bucket_sync_async_tests tests/test_async.cpp)
     target_link_libraries(bucket_sync_async_tests PRIVATE bucket_sync_async)
     template_warnings(bucket_sync_async_tests)
@@ -426,6 +587,55 @@ if(TEMPLATE_BUILD_TESTS)
     target_link_libraries(bucket_sync_config_tests PRIVATE bucket_sync_core)
     template_warnings(bucket_sync_config_tests)
     add_test(NAME bucket_sync_config COMMAND bucket_sync_config_tests)
+
+    add_executable(bucket_sync_config_store_tests
+        tests/test_config_store.cpp
+        src/extension/config_store.cpp)
+    target_include_directories(bucket_sync_config_store_tests PRIVATE
+        include/extension)
+    target_link_libraries(bucket_sync_config_store_tests PRIVATE bucket_sync_core)
+    template_warnings(bucket_sync_config_store_tests)
+    add_test(NAME bucket_sync_config_store COMMAND bucket_sync_config_store_tests)
+
+    add_executable(bucket_sync_maintenance_report_tests
+        tests/test_maintenance_report.cpp)
+    target_link_libraries(bucket_sync_maintenance_report_tests PRIVATE
+        bucket_sync_core)
+    template_warnings(bucket_sync_maintenance_report_tests)
+    add_test(NAME bucket_sync_maintenance_report
+             COMMAND bucket_sync_maintenance_report_tests)
+
+    add_executable(bucket_sync_ownership_tests
+        tests/test_ownership_repository.cpp)
+    target_link_libraries(bucket_sync_ownership_tests PRIVATE bucket_sync_core)
+    template_warnings(bucket_sync_ownership_tests)
+    add_test(NAME bucket_sync_ownership COMMAND bucket_sync_ownership_tests)
+
+    add_executable(bucket_sync_platform_tests
+        tests/test_platform_file.cpp)
+    target_link_libraries(bucket_sync_platform_tests PRIVATE
+        bucket_sync_platform)
+    template_warnings(bucket_sync_platform_tests)
+    add_test(NAME bucket_sync_platform COMMAND bucket_sync_platform_tests)
+
+    add_executable(bucket_sync_status_view_tests
+        tests/test_status_view.cpp
+        src/extension/status_view.cpp)
+    target_include_directories(bucket_sync_status_view_tests PRIVATE
+        include/extension)
+    target_link_libraries(bucket_sync_status_view_tests PRIVATE bucket_sync_async)
+    template_warnings(bucket_sync_status_view_tests)
+    add_test(NAME bucket_sync_status_view COMMAND bucket_sync_status_view_tests)
+
+    add_executable(bucket_sync_run_controller_tests
+        tests/test_run_controller.cpp
+        src/extension/run_controller.cpp)
+    target_include_directories(bucket_sync_run_controller_tests PRIVATE
+        include/extension)
+    target_link_libraries(bucket_sync_run_controller_tests PRIVATE bucket_sync_async)
+    template_warnings(bucket_sync_run_controller_tests)
+    add_test(NAME bucket_sync_run_controller
+             COMMAND bucket_sync_run_controller_tests)
 
     add_executable(bucket_sync_remote_tests tests/test_remote.cpp)
     target_link_libraries(bucket_sync_remote_tests PRIVATE bucket_sync_remote)
@@ -490,6 +700,7 @@ if(TEMPLATE_BUILD_BENCH)
     target_link_libraries(template_bench PRIVATE template_base)
     # nanobench is vendored third-party code; keep project warnings strict.
     target_compile_options(template_bench PRIVATE -Wno-error)
+
 endif()
 
 
@@ -564,8 +775,12 @@ if(TEMPLATE_BUILD_EXTENSION)
             src/extension/extension.cpp
             src/extension/diagnostics.cpp
             src/extension/config_store.cpp
+            src/extension/config_service.cpp
+            src/extension/composition_root.cpp
             src/extension/maintenance.cpp
             src/extension/run_controller.cpp
+            src/extension/sync_service.cpp
+            src/extension/status_query_service.cpp
             src/extension/status_view.cpp
             "${SM_SDK_DIR}/public/smsdk_ext.cpp")
         # SDK glue is third-party code: keep the project's -Werror for our
@@ -581,7 +796,8 @@ if(TEMPLATE_BUILD_EXTENSION)
         if(TEMPLATE_EXT_ASYNC_LOG)
             target_sources(template_ext PRIVATE src/base/async/async_log.cpp)
         endif()
-        target_include_directories(template_ext PRIVATE include src)
+        target_include_directories(template_ext PRIVATE
+            include include/extension src)
         # SDK / third-party headers are not ours to fix: keep them out of the
         # project's warning profile (template rule: SDK code is -isystem).
         target_include_directories(template_ext SYSTEM PRIVATE
