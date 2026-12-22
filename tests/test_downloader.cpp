@@ -83,16 +83,18 @@ class FlakyBackend final : public bucket_sync::StorageBackend
 {
 public:
     std::string content;
-    int failures = 0;
-    int stat_failures = 0;
+    // ReadRange is called concurrently by download workers; keep the injected
+    // failure counters thread-safe so TSan does not flag the test double.
+    std::atomic<int> failures{0};
+    std::atomic<int> stat_failures{0};
     bool fatal = false;
 
     bucket_sync::Result<bucket_sync::ObjectInfo>
     Stat(std::string_view) override
     {
-        if (stat_failures > 0)
+        if (stat_failures.load(std::memory_order_relaxed) > 0)
         {
-            --stat_failures;
+            stat_failures.fetch_sub(1, std::memory_order_relaxed);
             return bucket_sync::Fail("timeout");
         }
         bucket_sync::ObjectInfo info;
@@ -105,9 +107,9 @@ public:
     {
         if (fatal)
             return bucket_sync::Fail("not found");
-        if (failures > 0)
+        if (failures.load(std::memory_order_relaxed) > 0)
         {
-            --failures;
+            failures.fetch_sub(1, std::memory_order_relaxed);
             return bucket_sync::Fail("timeout");
         }
         if (offset + out.size() > content.size())

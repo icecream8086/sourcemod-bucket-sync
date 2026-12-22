@@ -9,6 +9,28 @@
 
 namespace bucket_sync
 {
+namespace
+{
+
+std::optional<std::uint64_t> JsonSize(const nlohmann::json &object,
+                                      const char *key)
+{
+    const auto it = object.find(key);
+    if (it == object.end())
+        return std::uint64_t{0};
+    if (it->is_number_unsigned())
+        return it->get<std::uint64_t>();
+    if (it->is_number_integer())
+    {
+        const auto value = it->get<std::int64_t>();
+        if (value < 0)
+            return std::nullopt;
+        return static_cast<std::uint64_t>(value);
+    }
+    return std::nullopt;
+}
+
+} // namespace
 
 Result<void> StateStore::Load()
 {
@@ -38,7 +60,10 @@ Result<void> StateStore::Load()
                 continue;
             Entry entry;
             entry.key = value.value("key", std::string());
-            entry.size = value.value("size", std::uint64_t{0});
+            const auto size = JsonSize(value, "size");
+            if (!size)
+                continue;
+            entry.size = *size;
             entry.sha256 = value.value("sha256", std::string());
             if (!entry.key.empty() && entry.size > 0 && entry.sha256.size() == 64)
                 files_[dest] = std::move(entry);
@@ -53,7 +78,10 @@ Result<void> StateStore::Load()
                     return std::nullopt;
                 ArchiveEntry archive;
                 archive.key = value.value("key", std::string());
-                archive.size = value.value("size", std::uint64_t{0});
+                const auto archive_size = JsonSize(value, "size");
+                if (!archive_size)
+                    return std::nullopt;
+                archive.size = *archive_size;
                 archive.identity = value.value("identity", std::string());
                 archive.managed_files =
                     value.value("managed_files", false);
@@ -64,7 +92,10 @@ Result<void> StateStore::Load()
                     if (!file.is_object())
                         continue;
                     ArchiveFile record;
-                    record.size = file.value("size", std::uint64_t{0});
+                    const auto file_size = JsonSize(file, "size");
+                    if (!file_size)
+                        continue;
+                    record.size = *file_size;
                     record.sha256 = file.value("sha256", std::string());
                     record.directory = file.value("directory", false);
                     if (record.directory)

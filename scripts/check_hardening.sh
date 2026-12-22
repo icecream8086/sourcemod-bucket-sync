@@ -18,4 +18,13 @@ if ! grep -Eq '__[a-z0-9_]+_chk@GLIBC' <<<"$symbols"; then
     exit 1
 fi
 
-echo "-- Hardening OK: stack protector + FORTIFY wrappers present"
+if ! readelf -l "$so" | grep -q 'GNU_RELRO'; then
+    echo "hardening: GNU_RELRO program header missing" >&2
+    exit 1
+fi
+if ! readelf -d "$so" | grep -q 'BIND_NOW'; then
+    echo "hardening: BIND_NOW dynamic flag missing" >&2
+    exit 1
+fi
+
+echo "-- Hardening OK: stack protector + FORTIFY + RELRO + BIND_NOW present"

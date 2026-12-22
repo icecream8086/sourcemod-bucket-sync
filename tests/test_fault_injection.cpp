@@ -820,6 +820,57 @@ void TestResolverMalformedJson()
           "malformed: no target written");
 }
 
+void TestResolverMalformedShapes()
+{
+    const std::string page =
+        "https://steamcommunity.com/sharedfiles/filedetails/?id=556";
+    const std::vector<std::string> bad_collections = {
+        "",
+        "[]",
+        "null",
+        R"({"response":null})",
+        R"({"response":{"result":1,"collectiondetails":{}}})",
+    };
+    for (const std::string &body : bad_collections)
+    {
+        FakeHttpTransport http;
+        ScriptedHttp server(http);
+        server.pages = [&](const HttpRequest &) -> Result<HttpResponse> {
+            return MakeHttpResponse(200, body);
+        };
+        auto resolver = MakeRemoteResolver(http, RemoteConfig{});
+        const auto plan = resolver->Resolve(SteamUrl(page), CancellationToken{});
+        Check(!plan.has_value(),
+              "malformed collection response is rejected: " + body);
+    }
+
+    const std::string collection = SteamCollectionJson(999, {{111, 1}});
+    const std::vector<std::string> bad_details = {
+        "",
+        "[]",
+        R"({"response":null})",
+        R"({"response":{"result":1,"publishedfiledetails":{}}})",
+        R"({"response":{"result":1,"publishedfiledetails":[]}})",
+        R"({"response":{"result":1,"publishedfiledetails":[{"publishedfileid":"abc","file_url":"https://example.test/a.vpk","filename":"a.vpk"}]}})",
+        R"({"response":{"result":1,"publishedfiledetails":[{"publishedfileid":111,"file_url":123,"filename":"a.vpk"}]}})",
+        R"({"response":{"result":1,"publishedfiledetails":[{"publishedfileid":111,"file_url":"https://example.test/a.vpk"}]}})",
+    };
+    for (const std::string &body : bad_details)
+    {
+        FakeHttpTransport http;
+        ScriptedHttp server(http);
+        server.pages = [&](const HttpRequest &request) -> Result<HttpResponse> {
+            if (Contains(request.url, "GetCollectionDetails"))
+                return MakeHttpResponse(200, collection);
+            return MakeHttpResponse(200, body);
+        };
+        auto resolver = MakeRemoteResolver(http, RemoteConfig{});
+        const auto plan = resolver->Resolve(SteamUrl(page), CancellationToken{});
+        Check(!plan.has_value(),
+              "malformed details response is rejected: " + body);
+    }
+}
+
 void TestResolverEmptyFileUrl()
 {
     TempDir root("emptyurl");
@@ -2132,6 +2183,7 @@ int main()
     TestResolverRetry500();
     TestResolver404Permanent();
     TestResolverMalformedJson();
+    TestResolverMalformedShapes();
     TestResolverEmptyFileUrl();
     TestRemoteShaMismatch();
     TestRemoteChunkErrorClassification();

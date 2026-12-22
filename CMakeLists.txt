@@ -36,6 +36,8 @@ option(TEMPLATE_BUILD_EXTENSION "Build the SourceMod extension target (needs SM/
 option(TEMPLATE_BUILD_TESTS "Build host-side tests" ON)
 option(TEMPLATE_BUILD_BENCH "Build host-side benchmark" ON)
 option(TEMPLATE_BUILD_FUZZERS "Build libFuzzer fuzz targets (Clang only)" OFF)
+option(TEMPLATE_COVERAGE "Enable GCC gcov coverage for host tests (GCC only)" OFF)
+option(TEMPLATE_ENABLE_CFI "Enable Clang LTO CFI (experimental, off by default)" OFF)
 option(TEMPLATE_EXT_ASYNC_LOG "Compile AsyncLog into the extension target" OFF)
 option(TEMPLATE_DISABLE_AVX2 "Compile the AVX2 variant as scalar fallback" OFF)
 option(TEMPLATE_ALLOW_UNSAFE_ISA_FLAGS "Allow -march=native/-mavx* in global flags" OFF)
@@ -71,6 +73,8 @@ endif()
 set(BUCKET_ARCHIVE_ROOT "/opt/archive-deps" CACHE PATH
     "Prefix with static libarchive/zstd/zlib (built by containers/build/Containerfile)")
 option(BUCKET_ENABLE_ARCHIVE "Link the static archive stack into the extension" ON)
+option(BUCKET_ALLOW_HOST_ARCH_ARCHIVE
+    "Allow non-32 hosts to discover archive libraries under BUCKET_ARCHIVE_ROOT" OFF)
 
 # --------------------------------------------------------------- arch/ABI
 set(TEMPLATE_TARGET_FLAGS "")
@@ -117,6 +121,26 @@ if(NOT "${TEMPLATE_SANITIZE}" STREQUAL "")
     add_compile_options(-fsanitize=${TEMPLATE_SANITIZE} -fno-omit-frame-pointer
                         -fno-sanitize-recover=all)
     add_link_options(-fsanitize=${TEMPLATE_SANITIZE})
+endif()
+
+if(TEMPLATE_COVERAGE)
+    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        message(FATAL_ERROR "TEMPLATE_COVERAGE uses GCC gcov; set CMAKE_CXX_COMPILER=g++")
+    endif()
+    add_compile_options(--coverage -O0 -g)
+    add_link_options(--coverage)
+endif()
+
+if(TEMPLATE_ENABLE_CFI)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "TEMPLATE_ENABLE_CFI requires Clang with LTO and CFI")
+    endif()
+    if(NOT TEMPLATE_SANITIZE STREQUAL "")
+        message(FATAL_ERROR "TEMPLATE_ENABLE_CFI cannot be combined with TEMPLATE_SANITIZE")
+    endif()
+    add_compile_options(-fvisibility=hidden -flto
+                        -fsanitize=cfi -fno-sanitize-trap=cfi)
+    add_link_options(-flto -fsanitize=cfi)
 endif()
 
 # Fortified libc calls are only meaningful in optimized builds. Apply to all
@@ -329,26 +353,18 @@ target_link_libraries(bucket_sync_storage_opendal PRIVATE
     bucket_sync_platform_libuv)
 template_warnings(bucket_sync_storage_opendal)
 
-set_source_files_properties(
-    src/base/config/config.cpp
-    src/base/state/state_store.cpp
-    src/base/archive/archive.cpp
-    src/base/http/http.cpp
-    src/base/download/archive_downloader.cpp
-    src/base/download/archive_sink.cpp
-    src/base/download/downloader.cpp
-    src/base/download/file_downloader.cpp
-    src/base/download/file_sink.cpp
-    src/base/download/job_builder.cpp
-    src/base/download/publisher.cpp
-    src/base/download/resume_store.cpp
-    src/base/download/retry.cpp
-    src/base/download/sequential.cpp
-    src/base/download/target_policy.cpp
-    src/base/vpk/vpk.cpp
-    src/base/crypto/sha256.cpp
-    src/base/isa/distance_scalar.cpp
-    src/isa/avx2/distance_avx2.cpp
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+file(GLOB_RECURSE BUCKET_SRC_SOURCES CONFIGURE_DEPENDS
+     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
+# slf4j/spdlog's fmt implementation intentionally uses raw buffers; it is a
+# system-header dependency, and this translation unit stays outside the
+# project-owned unsafe-buffer gate.
+list(REMOVE_ITEM BUCKET_SRC_SOURCES
+     "${CMAKE_CURRENT_SOURCE_DIR}/src/base/async/async_log.cpp"
+     "${CMAKE_CURRENT_SOURCE_DIR}/src/extension/diagnostics.cpp"
+     "${CMAKE_CURRENT_SOURCE_DIR}/src/extension/extension.cpp"
+     "${CMAKE_CURRENT_SOURCE_DIR}/src/extension/status_view.cpp")
+set_source_files_properties(${BUCKET_SRC_SOURCES}
     PROPERTIES COMPILE_OPTIONS "-Wunsafe-buffer-usage")
 
 # Tests are project code too: keep their span/buffer hygiene enforced. Vendored
@@ -357,6 +373,7 @@ file(GLOB BUCKET_TEST_SOURCES CONFIGURE_DEPENDS
      "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp")
 set_source_files_properties(${BUCKET_TEST_SOURCES}
     PROPERTIES COMPILE_OPTIONS "-Wunsafe-buffer-usage")
+endif()
 add_library(template_async_log STATIC src/base/async/async_log.cpp)
 target_include_directories(template_async_log
     PUBLIC include
@@ -370,7 +387,8 @@ endif()
 
 # ------------------------------------------------------- archive stack
 set(BUCKET_ARCHIVE_TARGET "")
-if(BUCKET_ENABLE_ARCHIVE AND NOT TEMPLATE_ARCH STREQUAL "32")
+if(BUCKET_ENABLE_ARCHIVE AND NOT TEMPLATE_ARCH STREQUAL "32"
+   AND NOT BUCKET_ALLOW_HOST_ARCH_ARCHIVE)
     if(TEMPLATE_BUILD_EXTENSION)
         message(FATAL_ERROR
             "The vendored archive stack is 32-bit; build the extension with "
@@ -378,6 +396,9 @@ if(BUCKET_ENABLE_ARCHIVE AND NOT TEMPLATE_ARCH STREQUAL "32")
     endif()
     message(STATUS "archive stack is 32-bit; skipped for TEMPLATE_ARCH=${TEMPLATE_ARCH}")
 elseif(BUCKET_ENABLE_ARCHIVE)
+    if(TEMPLATE_BUILD_EXTENSION AND NOT TEMPLATE_ARCH STREQUAL "32")
+        message(FATAL_ERROR "The SourceMod extension archive stack must be 32-bit")
+    endif()
     find_path(BUCKET_ARCHIVE_INCLUDE_DIR archive.h
         HINTS "${BUCKET_ARCHIVE_ROOT}/include" NO_DEFAULT_PATH)
     find_library(BUCKET_LIBARCHIVE_LIBRARY NAMES archive
@@ -445,9 +466,15 @@ endif()
 set(BUCKET_HTTP_ROOT "/opt/http-deps" CACHE PATH
     "Prefix with static libcurl/OpenSSL (built by containers/build/Containerfile)")
 option(BUCKET_ENABLE_HTTP "Link the static libcurl stack into the extension" ON)
+option(BUCKET_ALLOW_HOST_ARCH_HTTP
+    "Allow non-32 hosts to discover curl libraries under BUCKET_HTTP_ROOT" OFF)
 
 set(BUCKET_HTTP_TARGET "")
-if(BUCKET_ENABLE_HTTP AND TEMPLATE_ARCH STREQUAL "32")
+if(BUCKET_ENABLE_HTTP AND (TEMPLATE_ARCH STREQUAL "32"
+                           OR BUCKET_ALLOW_HOST_ARCH_HTTP))
+    if(TEMPLATE_BUILD_EXTENSION AND NOT TEMPLATE_ARCH STREQUAL "32")
+        message(FATAL_ERROR "The SourceMod extension HTTP stack must be 32-bit")
+    endif()
     find_path(BUCKET_CURL_INCLUDE_DIR curl/curl.h
         HINTS "${BUCKET_HTTP_ROOT}/include" NO_DEFAULT_PATH)
     find_library(BUCKET_CURL_LIBRARY NAMES curl
@@ -592,6 +619,21 @@ if(TEMPLATE_BUILD_TESTS)
     template_warnings(bucket_sync_state_tests)
     add_test(NAME bucket_sync_state COMMAND bucket_sync_state_tests)
 
+    add_executable(bucket_sync_malformed_inputs_tests
+        tests/test_malformed_inputs.cpp)
+    target_include_directories(bucket_sync_malformed_inputs_tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/base/codec"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/base/vpk"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/remote")
+    target_include_directories(bucket_sync_malformed_inputs_tests SYSTEM PRIVATE
+        third_party/nlohmann_json/include)
+    target_link_libraries(bucket_sync_malformed_inputs_tests PRIVATE
+        bucket_sync_runtime)
+    template_warnings(bucket_sync_malformed_inputs_tests)
+    add_test(NAME bucket_sync_malformed_inputs
+             COMMAND bucket_sync_malformed_inputs_tests)
+    set_tests_properties(bucket_sync_malformed_inputs PROPERTIES TIMEOUT 60)
+
     add_executable(bucket_sync_result_tests tests/test_result.cpp)
     target_link_libraries(bucket_sync_result_tests PRIVATE bucket_sync_runtime)
     target_include_directories(bucket_sync_result_tests SYSTEM PRIVATE
@@ -706,7 +748,8 @@ if(TEMPLATE_BUILD_TESTS)
     template_warnings(bucket_sync_remote_tests)
     add_test(NAME bucket_sync_remote COMMAND bucket_sync_remote_tests)
 
-    if(BUCKET_ARCHIVE_TARGET AND TEMPLATE_ARCH STREQUAL "32")
+    if(BUCKET_ARCHIVE_TARGET AND (TEMPLATE_ARCH STREQUAL "32"
+                                  OR BUCKET_ALLOW_HOST_ARCH_ARCHIVE))
         add_executable(bucket_sync_archive_tests tests/test_archive.cpp)
         target_link_libraries(bucket_sync_archive_tests PRIVATE
             bucket_sync_runtime)
@@ -951,7 +994,7 @@ if(TEMPLATE_BUILD_EXTENSION)
             ${TEMPLATE_TARGET_FLAGS} -fPIC -fvisibility=hidden -pthread)
         target_link_options(template_ext PRIVATE
             ${TEMPLATE_TARGET_FLAGS} -shared -static-libgcc ${TEMPLATE_STDCXX_FLAG}
-            -pthread -Wl,--strip-debug)
+            -pthread -Wl,--strip-debug -Wl,-z,relro,-z,now)
         target_link_directories(template_ext PRIVATE "${HL2SDK_DIR}/lib/linux")
         if(EXISTS "${HL2SDK_DIR}/lib/linux/tier1_i486.a")
             target_link_libraries(template_ext PRIVATE

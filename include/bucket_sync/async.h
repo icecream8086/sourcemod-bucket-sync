@@ -65,7 +65,7 @@ private:
     std::size_t chunk_size_;
     std::size_t chunk_count_;
     mutable std::mutex mutex_;
-    std::vector<std::unique_ptr<std::byte[]>> all_;
+    std::vector<std::vector<std::byte>> all_;
     std::vector<std::size_t> free_;
 };
 

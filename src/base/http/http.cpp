@@ -26,8 +26,8 @@ std::string FormUrlEncode(std::string_view value)
         else
         {
             out.push_back('%');
-            out.push_back(kHex[uc >> 4]);
-            out.push_back(kHex[uc & 0x0f]);
+            out.push_back(kHex[static_cast<unsigned int>(uc) >> 4u]);
+            out.push_back(kHex[static_cast<unsigned int>(uc) & 0x0fu]);
         }
     }
     return out;

@@ -9,9 +9,10 @@
 |---|---|---|---|
 | host Release | 32 位，archive + HTTP ON | 28 个 host 测试 | 28/28 |
 | ASan + UBSan | 32 位 Debug，archive + HTTP ON，`-fno-sanitize-recover=all`，`-lgcc` | 所有项目翻译单元与 28 个测试 | 28/28 |
-| TSan | 64 位 RelWithDebInfo，archive + HTTP OFF，系统 64 位 libuv | 所有项目翻译单元与 27 个测试 | 27/27 |
+| TSan | 64 位 RelWithDebInfo，archive + HTTP ON（宿主 64 位共享库），系统 64 位 libuv | 所有项目翻译单元与 28 个测试（含 ArchiveExtractor/fault injection） | 28/28 |
 | 扩展 bundle | 32 位 Clang strict、Release、`-D_FORTIFY_SOURCE=3` | extension + GLIBC/ABI + hardening 符号 | OK |
 | Fuzz smoke | ASan + libFuzzer，32 位、JSON/URL/VPK/TOML 目标 | `fuzz_json`、`fuzz_url_codec`、`fuzz_vpk`、`fuzz_toml` 种子语料本地 smoke，CI 各 2000 次 | 无崩溃 |
+| Host coverage | GCC gcov，32 位 Debug，archive/HTTP OFF，`scripts/coverage-report.sh` | 28 个 host 测试，39 个 `src/` `.cpp` 去重行覆盖 | 4102/5897（69.56%） |
 | clang-tidy（基础） | archive/HTTP OFF、无测试、`--warnings-as-errors='*'` | base 库源码 | 无诊断 |
 | clang-tidy（适配器） | 32 位，extension ON、archive + HTTP ON、无测试、`--warnings-as-errors='*'` | `src/` 库与 extension 源码，含 `http_curl` 与 `libarchive` 适配 | 无诊断 |
 | 模块边界 | Python 脚本 + 自测 | target/include/ownership/allowlist 规则 | 通过 |
@@ -30,14 +31,16 @@
 
 ### TSan
 
-- Clang 不支持 i386 的 TSan，所以门禁是 64 位 host 构建；该构建不链接
-  32 位预编译 archive/curl 栈，关闭 archive 与 HTTP。覆盖
-  `WorkerPool`、`AsyncLog`、`RunController`、下载/进度同步、fault injection
-  与相关关闭顺序测试。
-- 第三方库同样未插桩；TSan 的无报告只对项目代码与参与运行的同步原语成立。
+- Clang 不支持 i386 的 TSan，所以门禁是 64 位 host 构建；通过
+  `-DBUCKET_ALLOW_HOST_ARCH_ARCHIVE=ON` / `-DBUCKET_ALLOW_HOST_ARCH_HTTP=ON`
+  使用系统 64 位共享 libarchive/zstd/zlib/libcurl/OpenSSL（镜像提供头文件），
+  从而覆盖 archive 与 HTTP 路径以及 28 个测试（含 `ArchiveExtractor`/fault
+  injection）。
+- 第三方共享库同样未插桩；TSan 的无报告只对项目代码与参与运行的同步原语
+  成立。
 - rootless 容器需要 `--security-opt seccomp=unconfined` 和
   `setarch x86_64 -R`，否则 TSan 会因 ASLR/shadow memory 布局失败。
-- **未覆盖**：libarchive 解压线程路径、HTTP curl 适配器和 32 位目标运行期。
+- **未覆盖**：32 位目标运行期；32 位预编译静态栈不是 TSan 插桩构建。
 
 ### MSan
 
@@ -53,17 +56,30 @@
 - `_GLIBCXX_ASSERTIONS`（libstdc++ 容器前置条件，不是裸指针保护）
 - `-fstack-protector-strong`
 - `-fstrict-flex-arrays=3`
+- `-fstack-clash-protection`、`-fcf-protection=full`
 - Clang 支持时的 `-Wlifetime-safety`（实验性诊断，不是语义证明）
 
 优化 Linux 构建额外定义 `_FORTIFY_SOURCE=3`；`build-linux-bundle.sh` 调用
 `scripts/check_hardening.sh`，检查最终 `.so` 中存在 `__stack_chk_fail`
 和 `__*_chk` FORTIFY 包装符号。
 
-CFI 评估（2026-12-22）：32 位 extension 在
-`-fvisibility=hidden -flto -fsanitize=cfi -fno-sanitize-trap=cfi` 下可以完成
-链接（本地 probe 成功）。但默认仍未启用 CFI：它需要全量 LTO，第三方静态栈和
-SDK 目标不是 CFI 编译的，默认 CFI 只覆盖部分虚调用/类型检查，且尚未在真实
-srcds 上完成加载与运行时验证；在完成这些验证前不能把它当作生产保证。
+CFI 评估（2026-12-22）：新增 `-DTEMPLATE_ENABLE_CFI=ON`（默认 OFF），启用
+`-fvisibility=hidden -flto -fsanitize=cfi -fno-sanitize-trap=cfi`；本地 32 位
+扩展构建通过 `check_glibc`、`check_abi` 与 `check_hardening`。但默认仍未
+启用：第三方静态栈和 SDK 目标不是 CFI 编译的，默认 CFI 只覆盖部分虚调用/
+类型检查，且尚未在真实 srcds 上完成加载与运行时验证；CI 提供只做构建验证的
+opt-in probe，不作为生产默认保证。
+
+扩展链接增加 `-Wl,-z,relro,-z,now`，`check_hardening.sh` 额外检查
+`GNU_RELRO` 与 `BIND_NOW`。
+
+## `-Wunsafe-buffer-usage`
+
+CMake 现在对 `src/**/*.cpp` 全量启用（Clang）；GCC 构建不传该选项。显式排除
+的只有四个 C-ABI/第三方边界翻译单元：`base/async/async_log.cpp`（spdlog/fmt
+头文件实现）、`extension/extension.cpp`（SourceMod native 参数数组）、
+`extension/diagnostics.cpp`、`extension/status_view.cpp`（SourceMod 输出
+缓冲/snprintf）。本地 Release host（含 archive/http）与 CFI 扩展构建均通过。
 
 ## Fuzz 进展
 
@@ -79,6 +95,31 @@ srcds 上完成加载与运行时验证；在完成这些验证前不能把它�
     断言，并把输入保留为回归语料。复跑 1000 次无崩溃。
 - 尚未落地：archive manifest、libarchive 实际解压路径，以及夜间长跑/
   持续语料库。当前只是解析边界的起点，不是完整覆盖。
+
+## 常见畸形输入回归
+
+- `tests/test_malformed_inputs.cpp`（CTest `bucket_sync_malformed_inputs`，
+  60 秒超时）是普通 CTest 回归，不依赖 fuzz job：
+  - TOML：空文件、截断、畸形 table header、错误字段类型/枚举、路径逃逸、
+    非法 percent 转义、环境变量展开错误；保留最小合法 TOML 对照；
+  - JSON helper：空/截断/非对象 body、错误标量类型、uint64 溢出、负数；
+  - StateStore / ArchiveManifestStore：空/截断 JSON、错误 version/类型、
+    短 sha 忽略、负数 size 不再被 `value<uint64_t>` 静默回绕；
+  - VPK：空/过短/坏 magic/不支持版本、tree 越界、超大 tree、截断字符串/
+    entry、preload/embedded 越界；保留最小合法 VPK 对照；
+  - URL/文件名：坏 percent 转义、`%00` 不崩溃、`../`、绝对路径、分隔符、
+    控制字符和空文件名经 `SanitizeRemoteFilename` 后保持单一路径组件。
+- `tests/test_fault_injection.cpp` 的 `TestResolverMalformedShapes()` 扩展了
+  `ScriptedHttp`/`MakeRemoteResolver` 的坏响应：空 body、`[]`/`null`、缺失
+  response/collectiondetails、错误 publishedfileid/file_url 类型、非法
+  details 数组等，断言返回错误且不触发下载。
+- 修复了负 size 在 JSON 边界被 nlohmann `value<uint64_t>` 转成超大无符号值
+  的问题：`StateStore` 与 `archive_manifest` 的 `JsonSize` 只接受非负整数，
+  坏条目保守忽略；对应负数用例在 32 位 Release 与 ASan/UBSan host 均通过。
+- 代表性畸形输入已加入 `fuzz/corpus/{toml,json,url_codec,vpk}`；本地
+  fuzz JSON/URL/VPK/TOML 各 200 次 smoke 无崩溃。
+- 明确不做：完整 TOML/JSON ABNF 兼容矩阵、任意深层嵌套/超大响应/压缩炸弹
+  的资源上限专项。
 
 ## 未完成
 

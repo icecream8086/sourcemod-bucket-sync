@@ -17,6 +17,24 @@ namespace bucket_sync
 namespace
 {
 
+std::optional<std::uint64_t> JsonSize(const nlohmann::json &object,
+                                      const char *key)
+{
+    const auto it = object.find(key);
+    if (it == object.end())
+        return std::uint64_t{0};
+    if (it->is_number_unsigned())
+        return it->get<std::uint64_t>();
+    if (it->is_number_integer())
+    {
+        const auto value = it->get<std::int64_t>();
+        if (value < 0)
+            return std::nullopt;
+        return static_cast<std::uint64_t>(value);
+    }
+    return std::nullopt;
+}
+
 std::optional<StateStore::ArchiveEntry>
 parse_entry(const nlohmann::json &value)
 {
@@ -25,7 +43,10 @@ parse_entry(const nlohmann::json &value)
         return std::nullopt;
     StateStore::ArchiveEntry archive;
     archive.key = value.value("key", std::string());
-    archive.size = value.value("size", std::uint64_t{0});
+    const auto archive_size = JsonSize(value, "size");
+    if (!archive_size)
+        return std::nullopt;
+    archive.size = *archive_size;
     archive.identity = value.value("identity", std::string());
     archive.managed_files = value.value("managed_files", true);
     archive.target_generation = TargetGeneration(
@@ -35,7 +56,10 @@ parse_entry(const nlohmann::json &value)
         if (!object.is_object())
             continue;
         StateStore::ArchiveFile record;
-        record.size = object.value("size", std::uint64_t{0});
+        const auto file_size = JsonSize(object, "size");
+        if (!file_size)
+            continue;
+        record.size = *file_size;
         record.sha256 = object.value("sha256", std::string());
         record.directory = object.value("directory", false);
         if (!record.directory && record.sha256.size() != 64)
@@ -146,8 +170,7 @@ TargetGeneration ArchiveGenerationFor(const StateStore::ArchiveEntries &entries)
 {
     Sha256 hash;
     auto update = [&](std::string_view value) {
-        hash.Update(std::span<const std::byte>(
-            reinterpret_cast<const std::byte *>(value.data()), value.size()));
+        hash.Update(std::as_bytes(std::span(value)));
     };
     for (const auto &[key, archive] : entries)
     {

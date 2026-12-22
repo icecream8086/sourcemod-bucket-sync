@@ -14,6 +14,13 @@ Sanitizers compile with `-fno-sanitize-recover=all`; a UBSan diagnostic therefor
 fails the test instead of allowing a green exit. On 32-bit clang builds pass
 `-DCMAKE_EXE_LINKER_FLAGS=-lgcc` for the static 32-bit libuv archive.
 
+Host code coverage uses GCC gcov (the project image has GCC 12/gcov, not
+llvm-cov): configure with `-DCMAKE_CXX_COMPILER=g++ -DTEMPLATE_COVERAGE=ON`
+and run `scripts/coverage-report.sh <build-dir> <report-dir>`.
+
+Experimental CFI is opt-in with `-DTEMPLATE_ENABLE_CFI=ON` (Clang + LTO); the
+extension must still be validated in real srcds before production use.
+
 Optimized Linux clang/GCC Release builds define `_FORTIFY_SOURCE=3` (Debug and
 sanitizer builds stay unfortified). The extension bundle build checks that the
 linked artifact contains the stack-protector fail symbol and `__*_chk` FORTIFY

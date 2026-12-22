@@ -18,15 +18,17 @@ constexpr std::uint16_t kTreeTerminator = 0xffffu;
 
 std::uint16_t Le16(std::span<const std::uint8_t> p)
 {
-    return static_cast<std::uint16_t>(p[0] | (p[1] << 8));
+    return static_cast<std::uint16_t>(
+        static_cast<std::uint16_t>(p[0]) |
+        static_cast<std::uint16_t>(static_cast<std::uint16_t>(p[1]) << 8u));
 }
 
 std::uint32_t Le32(std::span<const std::uint8_t> p)
 {
     return static_cast<std::uint32_t>(p[0]) |
-           (static_cast<std::uint32_t>(p[1]) << 8) |
-           (static_cast<std::uint32_t>(p[2]) << 16) |
-           (static_cast<std::uint32_t>(p[3]) << 24);
+           (static_cast<std::uint32_t>(p[1]) << 8u) |
+           (static_cast<std::uint32_t>(p[2]) << 16u) |
+           (static_cast<std::uint32_t>(p[3]) << 24u);
 }
 
 bool ReadString(std::span<const std::uint8_t> tree, std::size_t &offset,

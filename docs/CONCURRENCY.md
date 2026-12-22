@@ -34,8 +34,9 @@
 ## 验证边界
 
 - 已接入 CI 的 TSan job 覆盖 64 位核心线程路径（`WorkerPool`、`AsyncLog`、
-  `RunController`、下载/进度/fault injection/关闭顺序）。
-- 32 位 i386 不支持 Clang TSan；预编译 32 位 libarchive/curl 栈未插桩，
-  archive/HTTP 路径的 TSan 仍是已知缺口。
+  `RunController`、下载/进度/fault injection/关闭顺序），并启用 64 位宿主
+  archive/HTTP 共享库覆盖 `ArchiveExtractor` 与 HTTP adapter，共 28 个测试。
+- 32 位 i386 不支持 Clang TSan；第三方共享库未插桩，因此无报告只证明项目
+  代码与参与运行的同步原语。
 - 修改任何共享成员时，必须说明保护它的原子/锁/所有权，并运行 TSan host job；
   若引入跨线程共享，请在 PR 中附上失败前的 TSan 结果或为何不可复现。

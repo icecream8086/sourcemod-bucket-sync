@@ -320,7 +320,16 @@ public:
                         ", got " + std::to_string(got));
         }
 
+        // The size mismatch is rejected above; this is the C-ABI copy out of
+        // the OpenDAL-owned byte buffer.
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
+#endif
         std::memcpy(out.data(), result.data.data, out.size());
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
         api_->bytes_free(&result.data);
         return {};
     }
