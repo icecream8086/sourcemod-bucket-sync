@@ -3,6 +3,7 @@
 # 2026-12-06 语义更新：延迟线（idle_seconds）与 forced 运行（控制台专属、不受紧急拉闸约束、跑完整队列）。
 # 2026-12-07 新增：归档解压（zstd 流式、gz 下载后；zip 不解压；extract=auto/stream/after/none 可配）。
 # 2026-12-07 新增：远程来源（gamemaps / Steam 创意工坊），账号只在配置，CLI 插件不管理账号与 SigV4。
+# 2026-12-16 新增：CDN 端点线路优选为 @draft 待做能力（默认关闭，不改变现有下载流程）。
 功能: 空服自动同步地图
   作为服务器运维
   我希望在没有玩家时按 TOML 清单自动从外部存储同步文件
@@ -498,6 +499,31 @@
     并且 内容更新仍由大小、摘要或 VPK 校验识别并触发重新下载
     并且 未完成的 .part 仍按大小与分片摘要续传
 
+  # 待做：CDN 端点线路优选（@draft，尚未实现）。
+  @actor_admin @action_sync @network @draft
+  场景: CDN 端点线路优选默认关闭并本地选择
+    假设 CDN 端点线路优选是可选的待实现能力
+    当 未显式启用线路优选
+    那么 不额外发起候选探测，仍按现有 URL 与系统 DNS 下载
+    当 显式启用线路优选
+    那么 只从同一 hostname 的 DNS 候选或解析器明确提供的候选中选择
+    并且 不上报 CellID 或下载地区，不伪造客户端位置
+    并且 不直接改写签名 URL 的 hostname、path 或查询参数
+    并且 仅在文件或新连接边界切换端点，失败时回退原端点
+
+  @actor_admin @action_sync @network @draft
+  场景: CDN 候选探测必须验证内容并优先真实吞吐
+    假设 线路优选已显式启用且存在多个候选端点
+    当 对候选端点发送小流量探测请求
+    那么 使用实际 Range 请求而不是只测 ping 或 TCP 握手
+    并且 要求返回 206、范围长度正确且内容前缀与原始响应一致
+    当 候选内容不一致、Range 不支持、超时或校验失败
+    那么 放弃该候选且不得污染已下载内容
+    当 候选通过验证
+    那么 按真实下载字节数与实际耗时评分并有限探测
+    并且 失败候选冷却，原端点始终可回退
+    并且 不改变文件哈希、VPK 校验、断点续传、重试与 forced/cancel 语义
+
   场景: 共享的必须物品只下载一次
     假设 多个父项或合集成员引用同一个必须 VPK
     当 展开必须物品与合集计划
@@ -727,9 +753,19 @@
   场景: 清理已下载的地图
     假设 sync 当前没有运行
     当 输入 sync prune
-    那么 删除 sync_map.toml 中配置的正式目标文件，或解压条目的正式目标目录
+    那么 删除 sync_map.toml 中启用（sync = true）条目的正式目标文件，或解压条目的正式目标目录
     并且 不删除 .part/.bitmap 断点文件或解压暂存目录
     并且 输出删除数量到服务器日志
+
+  @actor_admin @object_archive @object_file @action_prune @delete-folder @delete-file
+  场景: prune 跳过 sync = false 的条目
+    假设 sync_map.toml 中某个条目设置了 sync = false
+    并且 该条目对应的正式目标文件或归档目录已经存在
+    当 输入 sync prune 或 sync prune <该条目 dest>
+    那么 不删除该条目的正式目标文件或归档目录
+    并且 不修改该条目的状态记录或归档删除清单
+    并且 其他 sync = true 的条目仍按 prune 语义处理
+    并且 sync clean 仍按现有规则清理该条目的残留
 
 
   @object_archive @object_directory @action_prune @delete-folder @draft

@@ -19,6 +19,7 @@ namespace bucket_sync
 struct DownloadJob
 {
     std::string label; // object key or part URL, for logs and errors
+    std::string display_key; // stable configured source label for status UI
     // Manifest identity. Object keys use the key; remote parts bind the
     // configured page URL to the concrete part so a cached run can skip
     // resolution and still prove the file belongs to this entry.

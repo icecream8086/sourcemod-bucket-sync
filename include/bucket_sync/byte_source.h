@@ -33,13 +33,11 @@ public:
     ReadRange(std::uint64_t offset, std::span<std::byte> out) = 0;
 
     // Preferred true streaming path. Object keys return an OpenDAL reader;
-    // sources that only support ranges return nullptr and set error.
-    [[nodiscard]] virtual std::unique_ptr<ByteStream>
-    OpenStream(std::string *error = nullptr)
+    // sources that only support ranges fail with a clear message.
+    [[nodiscard]] virtual Result<std::unique_ptr<ByteStream>>
+    OpenStream()
     {
-        if (error != nullptr)
-            *error = "streaming is not supported by this source";
-        return nullptr;
+        return Fail("streaming is not supported by this source");
     }
 
     // Optional strong identity (etag/version). Empty means "unknown"; callers

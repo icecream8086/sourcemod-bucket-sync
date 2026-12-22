@@ -1,5 +1,5 @@
 #include "bucket_sync/async.h"
-#include "bucket_sync/player_gate.h"
+#include "bucket_sync/extension/player_gate.h"
 
 #include <atomic>
 #include <chrono>

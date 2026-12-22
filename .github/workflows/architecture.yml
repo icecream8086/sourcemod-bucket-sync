@@ -3,7 +3,6 @@ name: architecture
 on:
   pull_request:
   push:
-    branches: [master]
 
 jobs:
   module-boundaries:
@@ -16,6 +15,12 @@ jobs:
           python-version: "3.11"
       - name: Check module boundaries
         run: python3 scripts/check_module_boundaries.py
+      - name: Install Z3
+        run: python3 -m pip install z3-solver
+      - name: Check CLI formal contracts
+        run: |
+          python3 verify/verify_sync_cli.py
+          python3 verify/verify_sync_cli_matrix.py
 
   clang-tidy:
     name: clang-tidy (base modules)
@@ -38,7 +43,55 @@ jobs:
       - name: Run clang-tidy
         run: |
           mapfile -t files < <(python3 -c \
-            'import json; [print(e["file"]) for e in json.load(open("build/compile_commands.json"))]')
+            'import json, os; root = os.getcwd(); [print(e["file"]) for e in json.load(open("build/compile_commands.json")) if e["file"].startswith(root + "/src/")]')
           clang-tidy -p build --quiet \
+            --warnings-as-errors='*' \
             --extra-arg=-Wno-unknown-warning-option \
             "${files[@]}"
+
+  clang-tidy-adapters:
+    name: clang-tidy (extension + archive/HTTP adapters)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build project image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: containers/build/Containerfile
+          load: true
+          tags: bucket-build:tidy-ci
+          cache-from: type=gha,scope=bucket-build
+          cache-to: type=gha,mode=max,scope=bucket-build
+
+      - name: Run clang-tidy with archive and HTTP enabled
+        run: |
+          docker run --rm \
+            -v "$PWD:/work" \
+            -w /work \
+            bucket-build:tidy-ci \
+            bash -lc '
+              set -e
+              cmake -S . -B /tmp/build-tidy -G Ninja \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DTEMPLATE_ARCH=32 \
+                -DTEMPLATE_BUILD_EXTENSION=ON \
+                -DTEMPLATE_BUILD_TESTS=OFF \
+                -DTEMPLATE_BUILD_BENCH=OFF \
+                -DTEMPLATE_CXX_STANDARD=20 \
+                -DTEMPLATE_SM_API_MAX=8 \
+                -DSM_SDK_DIR=/opt/sdk/sourcemod \
+                -DHL2SDK_DIR=/opt/sdk/hl2sdk \
+                -DBUCKET_ENABLE_ARCHIVE=ON \
+                -DBUCKET_ENABLE_HTTP=ON \
+                -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+              mapfile -t files < <(python3 -c \
+                "import json; [print(e[\"file\"]) for e in json.load(open(\"/tmp/build-tidy/compile_commands.json\")) if \"/work/src/\" in e[\"file\"]]")
+              clang-tidy -p /tmp/build-tidy --quiet \
+                --warnings-as-errors="*" \
+                --extra-arg=-Wno-unknown-warning-option \
+                "${files[@]}"
+            '

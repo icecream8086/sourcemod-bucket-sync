@@ -63,9 +63,9 @@ api_key = "${STEAM_API_KEY}"     # required for IPublishedFileService
 - Explicit TOML values win over environment variables.
 - `${VAR}` is expanded from the environment; missing variables are an error.
 - `chunk_size * buffer_chunks` is capped at 512 MiB for the 32-bit process.
-- `idle_seconds` is the delay line: `sync` and `sync map` wait this long after
+- `idle_seconds` is the delay line: `sync` and `sync start -- <selector>` wait this long after
   the last real player leaves before they may start; a player joining during
-  the wait aborts the pending start. `sync force` ignores it.
+  the wait aborts the pending start. `sync start --force` ignores it.
 - `extract` is the default archive mode for entries that do not set their own
   `extract`; see [Archive extraction](#archive-extraction).
 - Download tuning lives **only** here; per-entry overrides are rejected.
@@ -232,7 +232,7 @@ form and `steam://url/CommunityFilePage/<id>` are also accepted).
 - `sha256`, if set, is checked against every downloaded part.
 - `extract` does not apply to `url` entries.
 - Resolution/downloads use the same chunk pipeline as object keys, including
-  `.part`, resume digests, `sync clean` and `sync force` (forced runs keep
+`.part`, resume digests, `sync clean` and `sync start --force` (forced runs keep
   retrying retryable resolution errors and are not interrupted by player joins).
 - Credentials and SigV4 stay in this file/environment: the SourcePawn plugin
   never reads, prints or caches them, and no command accepts login arguments.
@@ -249,6 +249,9 @@ form and `steam://url/CommunityFilePage/<id>` are also accepted).
 
 `sync prune [dest]` deletes the local **dest** file, not the object key.
 A renamed entry (`dest` basename != `key` basename) is pruned by its `dest`.
+Entries disabled with `sync = false` are skipped by prune: `sync=false` means
+"do not download and do not prune"; `sync clean` still cleans their partial
+sidecars according to the existing clean contract.
 Extraction entries remove only objects recorded in the committed archive
 manifest; unrelated files in a shared `addons/`/`cfg/` directory are preserved.
 If there is no complete, identity-matched manifest, prune refuses to delete an

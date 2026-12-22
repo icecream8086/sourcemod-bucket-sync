@@ -1,7 +1,7 @@
 #pragma once
 
 #include "bucket_sync/config.h"
-#include "bucket_sync/runtime_paths.h"
+#include "bucket_sync/extension/runtime_paths.h"
 
 #include <filesystem>
 #include <mutex>

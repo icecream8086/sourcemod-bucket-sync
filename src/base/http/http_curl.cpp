@@ -67,9 +67,38 @@ std::size_t WriteHeader(char *data, std::size_t size, std::size_t count,
     return size * count;
 }
 
-std::string CurlError(CURLcode code)
+ErrorKind CurlErrorKind(CURLcode code)
 {
-    return std::string("curl: ") + curl_easy_strerror(code);
+    switch (code)
+    {
+    case CURLE_URL_MALFORMAT:
+    case CURLE_UNSUPPORTED_PROTOCOL:
+        return ErrorKind::InvalidArgument;
+    case CURLE_OPERATION_TIMEDOUT:
+        return ErrorKind::Timeout;
+    case CURLE_ABORTED_BY_CALLBACK:
+        return ErrorKind::Cancelled;
+    case CURLE_OUT_OF_MEMORY:
+        return ErrorKind::Internal;
+    case CURLE_COULDNT_RESOLVE_PROXY:
+    case CURLE_COULDNT_RESOLVE_HOST:
+    case CURLE_COULDNT_CONNECT:
+    case CURLE_PARTIAL_FILE:
+    case CURLE_WRITE_ERROR:
+    case CURLE_SEND_ERROR:
+    case CURLE_RECV_ERROR:
+    case CURLE_SSL_CONNECT_ERROR:
+    case CURLE_GOT_NOTHING:
+        return ErrorKind::Io;
+    default:
+        return ErrorKind::Other;
+    }
+}
+
+Error CurlError(CURLcode code)
+{
+    return Error{std::string("curl: ") + curl_easy_strerror(code), 0, 0,
+                 CurlErrorKind(code)};
 }
 
 bool EqualsIgnoreCase(std::string_view a, std::string_view b)
@@ -155,11 +184,13 @@ public:
     Perform(const HttpRequest &request) override
     {
         if (share_ == nullptr)
-            return Fail("curl share handle is not initialized");
+            return Fail(ErrorKind::Internal,
+                        "curl share handle is not initialized");
 
         CurlHandle handle(curl_easy_init());
         if (!handle)
-            return Fail("cannot create curl easy handle");
+            return Fail(ErrorKind::Internal,
+                        "cannot create curl easy handle");
         CURL *easy = handle.get();
 
         curl_easy_setopt(easy, CURLOPT_SHARE, share_);
@@ -300,20 +331,14 @@ private:
     std::array<std::mutex, 4> locks_;
 };
 
-std::unique_ptr<HttpTransport> MakeCurlHttpTransport(std::string &error)
+Result<std::unique_ptr<HttpTransport>> MakeCurlHttpTransport()
 {
     std::call_once(g_curl_init_once, InitCurlOnce);
     if (g_curl_init_code != CURLE_OK)
-    {
-        error = "curl_global_init failed";
-        return nullptr;
-    }
+        return Fail(ErrorKind::Internal, "curl_global_init failed");
     auto transport = std::make_unique<CurlHttpTransport>();
     if (!transport->Valid())
-    {
-        error = "curl_share_init failed";
-        return nullptr;
-    }
+        return Fail(ErrorKind::Internal, "curl_share_init failed");
     return transport;
 }
 

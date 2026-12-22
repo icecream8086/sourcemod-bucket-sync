@@ -26,21 +26,11 @@ std::string FormUrlEncode(std::string_view value)
         else
         {
             out.push_back('%');
-            out.push_back(kHex[uc >> 4]);
-            out.push_back(kHex[uc & 0x0f]);
+            out.push_back(kHex[static_cast<unsigned int>(uc) >> 4u]);
+            out.push_back(kHex[static_cast<unsigned int>(uc) & 0x0fu]);
         }
     }
     return out;
 }
-
-#ifndef BUCKET_HTTP_ENABLED
-std::unique_ptr<HttpTransport> MakeCurlHttpTransport(std::string &error)
-{
-    error = "libcurl support is not built into this binary";
-    return nullptr;
-}
-
-bool HttpTransportAvailable() noexcept { return false; }
-#endif
 
 } // namespace bucket_sync

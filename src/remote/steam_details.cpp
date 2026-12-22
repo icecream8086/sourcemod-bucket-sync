@@ -1,4 +1,4 @@
-#include "bucket_sync/remote/steam_details.h"
+#include "steam_details.h"
 
 #include <algorithm>
 #include <utility>

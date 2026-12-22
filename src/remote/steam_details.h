@@ -2,8 +2,8 @@
 
 #include "bucket_sync/async.h"
 #include "bucket_sync/config.h"
-#include "bucket_sync/remote/http_gateway.h"
-#include "bucket_sync/remote/json_support.h"
+#include "http_gateway.h"
+#include "json_support.h"
 #include "bucket_sync/result.h"
 
 #include <cstdint>

@@ -26,10 +26,6 @@ struct TargetPath
         return value;
     }
     [[nodiscard]] std::string String() const { return value.string(); }
-    [[nodiscard]] operator const std::filesystem::path &() const noexcept
-    {
-        return value;
-    }
 };
 
 struct StateKey
@@ -40,10 +36,6 @@ struct StateKey
     explicit StateKey(std::string key) : value(std::move(key)) {}
 
     [[nodiscard]] std::string_view View() const noexcept { return value; }
-    [[nodiscard]] operator const std::string &() const noexcept
-    {
-        return value;
-    }
 };
 
 struct ArchiveKey
@@ -54,10 +46,6 @@ struct ArchiveKey
     explicit ArchiveKey(std::string key) : value(std::move(key)) {}
 
     [[nodiscard]] std::string_view View() const noexcept { return value; }
-    [[nodiscard]] operator const std::string &() const noexcept
-    {
-        return value;
-    }
 };
 
 struct TargetGeneration
@@ -72,14 +60,6 @@ struct TargetGeneration
 
     [[nodiscard]] std::string_view View() const noexcept { return value; }
     [[nodiscard]] bool Empty() const noexcept { return value.empty(); }
-    [[nodiscard]] operator const std::string &() const noexcept
-    {
-        return value;
-    }
-    [[nodiscard]] operator std::string_view() const noexcept
-    {
-        return value;
-    }
     friend bool operator==(const TargetGeneration &left,
                            const TargetGeneration &right) noexcept
     {

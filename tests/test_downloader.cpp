@@ -1,8 +1,10 @@
 #include "bucket_sync/downloader.h"
+#include "retry.h"
 #include "bucket_sync/sha256.h"
 
 #include "fake_http.h"
 #include "fake_resolver.h"
+#include "maintenance_test_helpers.h"
 
 #include <algorithm>
 #include <array>
@@ -22,33 +24,48 @@
 namespace
 {
 
+class RecordingClock final : public bucket_sync::Clock
+{
+public:
+    mutable TimePoint now{};
+    mutable std::vector<std::chrono::milliseconds> sleeps;
+
+    [[nodiscard]] TimePoint Now() const noexcept override { return now; }
+    void SleepFor(std::chrono::milliseconds duration) const noexcept override
+    {
+        sleeps.push_back(duration);
+        now += duration;
+    }
+};
+
+bucket_sync::OwnershipRepository TestOwnership(const bucket_sync::SyncConfig &config)
+{
+    return bucket_sync::OwnershipRepository(config.options.state_path);
+}
+
 class FakeBackend final : public bucket_sync::StorageBackend
 {
 public:
     std::map<std::string, std::string> objects;
 
-    bool Stat(std::string_view key, bucket_sync::ObjectInfo &info,
-              std::string &error) override
+    bucket_sync::Result<bucket_sync::ObjectInfo>
+    Stat(std::string_view key) override
     {
         auto it = objects.find(std::string(key));
         if (it == objects.end())
-        {
-            error = "not found";
-            return false;
-        }
+            return bucket_sync::Fail("not found");
+        bucket_sync::ObjectInfo info;
         info.size = it->second.size();
-        return true;
+        return info;
     }
 
-    bool ReadRange(std::string_view key, std::uint64_t offset,
-                   std::span<std::byte> out, std::string &error) override
+    bucket_sync::Result<void> ReadRange(std::string_view key,
+                                        std::uint64_t offset,
+                                        std::span<std::byte> out) override
     {
         auto it = objects.find(std::string(key));
         if (it == objects.end() || offset + out.size() > it->second.size())
-        {
-            error = "range not found";
-            return false;
-        }
+            return bucket_sync::Fail("range not found");
         const auto source =
             std::span(it->second).subspan(static_cast<std::size_t>(offset),
                                           out.size());
@@ -57,7 +74,7 @@ public:
                            return static_cast<std::byte>(
                                static_cast<unsigned char>(c));
                        });
-        return true;
+        return {};
     }
 };
 
@@ -66,42 +83,37 @@ class FlakyBackend final : public bucket_sync::StorageBackend
 {
 public:
     std::string content;
-    int failures = 0;
-    int stat_failures = 0;
+    // ReadRange is called concurrently by download workers; keep the injected
+    // failure counters thread-safe so TSan does not flag the test double.
+    std::atomic<int> failures{0};
+    std::atomic<int> stat_failures{0};
     bool fatal = false;
 
-    bool Stat(std::string_view, bucket_sync::ObjectInfo &info,
-              std::string &error) override
+    bucket_sync::Result<bucket_sync::ObjectInfo>
+    Stat(std::string_view) override
     {
-        if (stat_failures > 0)
+        if (stat_failures.load(std::memory_order_relaxed) > 0)
         {
-            --stat_failures;
-            error = "timeout";
-            return false;
+            stat_failures.fetch_sub(1, std::memory_order_relaxed);
+            return bucket_sync::Fail("timeout");
         }
+        bucket_sync::ObjectInfo info;
         info.size = content.size();
-        return true;
+        return info;
     }
 
-    bool ReadRange(std::string_view, std::uint64_t offset,
-                   std::span<std::byte> out, std::string &error) override
+    bucket_sync::Result<void> ReadRange(std::string_view, std::uint64_t offset,
+                                        std::span<std::byte> out) override
     {
         if (fatal)
+            return bucket_sync::Fail("not found");
+        if (failures.load(std::memory_order_relaxed) > 0)
         {
-            error = "not found";
-            return false;
-        }
-        if (failures > 0)
-        {
-            --failures;
-            error = "timeout";
-            return false;
+            failures.fetch_sub(1, std::memory_order_relaxed);
+            return bucket_sync::Fail("timeout");
         }
         if (offset + out.size() > content.size())
-        {
-            error = "short read";
-            return false;
-        }
+            return bucket_sync::Fail("short read");
         const auto source =
             std::span(content).subspan(static_cast<std::size_t>(offset),
                                        out.size());
@@ -110,7 +122,7 @@ public:
                            return static_cast<std::byte>(
                                static_cast<unsigned char>(c));
                        });
-        return true;
+        return {};
     }
 };
 
@@ -293,7 +305,7 @@ int TestRemoteSingleFile()
     ProgressTracker progress;
     CancellationToken token;
     ChunkedDownloader downloader(backend, config, progress, token, {}, false,
-                                 &resolver);
+                                 &resolver, TestOwnership(config));
     const auto result = downloader.Run();
     if (!result)
         return Fail(("remote single: " + result.error().Format()).c_str());
@@ -318,7 +330,8 @@ int TestRemoteSingleFile()
     http.requests.clear();
     ProgressTracker skip_progress;
     ChunkedDownloader skip_downloader(backend, config, skip_progress, token, {},
-                                      false, &resolver);
+                                      false, &resolver,
+                                      TestOwnership(config));
     const auto skip_result = skip_downloader.Run();
     if (!skip_result)
         return Fail(("remote skip: " + skip_result.error().Format()).c_str());
@@ -343,7 +356,8 @@ int TestRemoteSingleFile()
     const std::size_t get_before = server.Count("GET");
     ProgressTracker cached_progress;
     ChunkedDownloader cached_downloader(backend, config, cached_progress, token,
-                                        {}, false, &resolver);
+                                        {}, false, &resolver,
+                                        TestOwnership(config));
     const auto cached_result = cached_downloader.Run();
     if (cached_result)
         return Fail("resolve failure used an automatic fallback");
@@ -402,7 +416,7 @@ int TestRemoteCollection()
     ProgressTracker progress;
     CancellationToken token;
     ChunkedDownloader downloader(backend, config, progress, token, {}, false,
-                                 &resolver);
+                                 &resolver, TestOwnership(config));
     const auto result = downloader.Run();
     if (!result)
         return Fail(("remote collection: " + result.error().Format()).c_str());
@@ -443,7 +457,7 @@ int TestRemoteCollection()
     ProgressTracker duplicate_progress;
     ChunkedDownloader duplicate_downloader(
         backend, duplicate_config, duplicate_progress, token, {}, false,
-        &duplicate_resolver);
+        &duplicate_resolver, TestOwnership(duplicate_config));
     const auto duplicate_result = duplicate_downloader.Run();
     if (!duplicate_result)
         return Fail(("duplicate remote target rejected: " +
@@ -500,7 +514,7 @@ int TestRemoteFileDestMultipleParts()
     ProgressTracker progress;
     CancellationToken token;
     ChunkedDownloader downloader(backend, config, progress, token, {}, false,
-                                 &resolver);
+                                 &resolver, TestOwnership(config));
     const auto result = downloader.Run();
     if (result)
         return Fail("multi-part file destination accepted");
@@ -561,7 +575,7 @@ int TestRemoteResolverRetry()
     ProgressTracker progress;
     CancellationToken token;
     ChunkedDownloader downloader(backend, config, progress, token, {}, true,
-                                 &resolver);
+                                 &resolver, TestOwnership(config));
     const auto result = downloader.Run();
     if (!result)
         return Fail(("remote retry: " + result.error().Format()).c_str());
@@ -605,7 +619,7 @@ int TestRemoteResolverUnrecoverable()
     ProgressTracker progress;
     CancellationToken token;
     ChunkedDownloader downloader(backend, config, progress, token, {}, true,
-                                 &resolver);
+                                 &resolver, TestOwnership(config));
     const auto result = downloader.Run();
     if (result)
         return Fail("unrecoverable resolve accepted");
@@ -654,7 +668,7 @@ int TestRemoteCancelled()
     CancellationToken token;
     token.RequestCancel();
     ChunkedDownloader downloader(backend, config, progress, token, {}, false,
-                                 &resolver);
+                                 &resolver, TestOwnership(config));
     const auto result = downloader.Run();
     if (result)
         return Fail("cancel accepted");
@@ -717,7 +731,7 @@ int TestRemoteCollectionPrune()
     ProgressTracker progress;
     CancellationToken token;
     ChunkedDownloader downloader(backend, config, progress, token, {}, false,
-                                 &resolver);
+                                 &resolver, TestOwnership(config));
     const auto result = downloader.Run();
     if (!result)
         return Fail(("remote collection prune run: " +
@@ -772,10 +786,8 @@ int TestRemoteCollectionPrune()
         return Fail("remote prune removed the shared directory");
 
     StateStore state(config.options.state_path);
-    std::string state_error;
-    if (!state.Load(state_error))
+    if (!state.Load())
     {
-        std::cerr << "state error: " << state_error << '\n';
         return Fail("state manifest unreadable after prune");
     }
     if (!state.Entries().empty())
@@ -809,6 +821,33 @@ int RunRemoteTests()
 
 int main()
 {
+    using bucket_sync::Error;
+    using bucket_sync::ErrorKind;
+    using bucket_sync::IsUnrecoverableError;
+    if (!IsUnrecoverableError(Error{"opaque", 0, 0, ErrorKind::NotFound}) ||
+        !IsUnrecoverableError(Error{"opaque", 0, 0, ErrorKind::Permission}) ||
+        !IsUnrecoverableError(
+            Error{"opaque", 0, 0, ErrorKind::InvalidArgument}) ||
+        IsUnrecoverableError(Error{"not found", 0, 0, ErrorKind::Io}) ||
+        IsUnrecoverableError(
+            Error{"rate limited", 0, 0, ErrorKind::RateLimited}) ||
+        !IsUnrecoverableError(Error{"http 404", 0, 0, ErrorKind::Other}) ||
+        IsUnrecoverableError(Error{"timeout", 0, 0, ErrorKind::Timeout}) ||
+        !IsUnrecoverableError(Error{"cancelled", 0, 0, ErrorKind::Cancelled}))
+        return Fail("structured retry classification");
+
+    RecordingClock recording_clock;
+    bucket_sync::CancellationToken sleep_token;
+    bucket_sync::SleepUnlessCancelled(sleep_token, 120, recording_clock);
+    if (recording_clock.now !=
+            std::chrono::steady_clock::time_point(
+                std::chrono::milliseconds(120)) ||
+        recording_clock.sleeps.size() != 3 ||
+        recording_clock.sleeps[0] != std::chrono::milliseconds(50) ||
+        recording_clock.sleeps[1] != std::chrono::milliseconds(50) ||
+        recording_clock.sleeps[2] != std::chrono::milliseconds(20))
+        return Fail("injected clock cancellation-aware sleep");
+
     if (bucket_sync::Sha256::Hex(bucket_sync::Sha256::Hash(
             std::as_bytes(std::span(std::string_view("abc"))))) !=
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
@@ -843,7 +882,9 @@ int main()
 
     bucket_sync::ProgressTracker progress;
     bucket_sync::CancellationToken token;
-    bucket_sync::ChunkedDownloader downloader(backend, config, progress, token);
+    bucket_sync::ChunkedDownloader downloader(
+        backend, config, progress, token, {}, false, nullptr,
+        TestOwnership(config));
 
     const auto initial_result = downloader.Run();
     if (!initial_result)
@@ -904,7 +945,9 @@ int main()
     backend.objects["a.bin"] = content;
     bucket_sync::CancellationToken cancel_token;
     cancel_token.RequestCancel();
-    bucket_sync::ChunkedDownloader cancelled(backend, config, progress, cancel_token);
+    bucket_sync::ChunkedDownloader cancelled(
+        backend, config, progress, cancel_token, {}, false, nullptr,
+        TestOwnership(config));
     if (cancelled.Run())
         return Fail("cancel accepted");
 
@@ -960,7 +1003,8 @@ int main()
         bucket_sync::ProgressTracker resume_progress;
         bucket_sync::CancellationToken resume_token;
         bucket_sync::ChunkedDownloader resume_downloader(
-            backend, resume_config, resume_progress, resume_token);
+            backend, resume_config, resume_progress, resume_token, {}, false,
+            nullptr, TestOwnership(resume_config));
         const auto resume_result = resume_downloader.Run();
         if (!resume_result)
         {
@@ -1007,7 +1051,8 @@ int main()
         bucket_sync::ProgressTracker retry_progress;
         bucket_sync::CancellationToken retry_token;
         bucket_sync::ChunkedDownloader retry_downloader(
-            flaky, retry_config, retry_progress, retry_token, {}, true);
+            flaky, retry_config, retry_progress, retry_token, {}, true, nullptr,
+            TestOwnership(retry_config));
         const auto retry_result = retry_downloader.Run();
         if (!retry_result)
             return Fail(
@@ -1028,7 +1073,8 @@ int main()
         bucket_sync::ProgressTracker stat_progress;
         bucket_sync::CancellationToken stat_token;
         bucket_sync::ChunkedDownloader stat_downloader(
-            stat_flaky, stat_config, stat_progress, stat_token, {}, true);
+            stat_flaky, stat_config, stat_progress, stat_token, {}, true,
+            nullptr, TestOwnership(stat_config));
         const auto stat_result = stat_downloader.Run();
         if (!stat_result)
             return Fail(
@@ -1046,7 +1092,8 @@ int main()
         bucket_sync::ProgressTracker fatal_progress;
         bucket_sync::CancellationToken fatal_token;
         bucket_sync::ChunkedDownloader fatal_downloader(
-            fatal, fatal_config, fatal_progress, fatal_token, {}, true);
+            fatal, fatal_config, fatal_progress, fatal_token, {}, true, nullptr,
+            TestOwnership(fatal_config));
         const auto fatal_result = fatal_downloader.Run();
         if (fatal_result)
             return Fail("unrecoverable error accepted");

@@ -136,15 +136,15 @@ Result<void> WriteAt(const FileHandle &file, std::uint64_t offset,
     std::size_t written = 0;
     while (written < bytes.size())
     {
-        const std::size_t remaining = bytes.size() - written;
-        if (remaining > static_cast<std::size_t>(INT_MAX))
+        const std::span<const std::byte> rest = bytes.subspan(written);
+        if (rest.size() > static_cast<std::size_t>(INT_MAX))
             return Fail(ErrorKind::InvalidArgument, "write buffer too large");
         if (offset + written > static_cast<std::uint64_t>(INT64_MAX))
             return Fail(ErrorKind::InvalidArgument, "file offset overflow");
         uv_buf_t buffer{};
         buffer.base = reinterpret_cast<char *>(
-            const_cast<std::byte *>(bytes.data() + written));
-        buffer.len = remaining;
+            const_cast<std::byte *>(rest.data()));
+        buffer.len = rest.size();
         uv_fs_t request{};
         const int result = uv_fs_write(
             nullptr, &request, file.Native(), &buffer, 1,
@@ -240,7 +240,7 @@ Result<void> ExchangeDirectories(const std::filesystem::path &left,
     const std::string right_name = Utf8Path(right);
     const long result =
         ::syscall(SYS_renameat2, AT_FDCWD, left_name.c_str(), AT_FDCWD,
-                  right_name.c_str(), 1u << 1);
+                  right_name.c_str(), 1u << 1u);
     if (result == 0)
         return {};
     return Fail(ErrorKind::Io,

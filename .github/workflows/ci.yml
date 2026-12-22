@@ -88,6 +88,237 @@ jobs:
               ctest --test-dir /tmp/build --output-on-failure
             '
 
+  host-asan-ubsan:
+    name: host tests (ASan + UBSan, archive + HTTP)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build project image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: containers/build/Containerfile
+          load: true
+          tags: bucket-build:sanitizer-ci
+          cache-from: type=gha,scope=bucket-build
+          cache-to: type=gha,mode=max,scope=bucket-build
+
+      - name: Configure, build and test with ASan + UBSan
+        run: |
+          docker run --rm \
+            -v "$PWD:/work" \
+            -w /work \
+            bucket-build:sanitizer-ci \
+            bash -lc '
+              set -e
+              cmake -S . -B /tmp/build-san -G Ninja \
+                -DCMAKE_BUILD_TYPE=Debug \
+                -DTEMPLATE_ARCH=32 \
+                -DTEMPLATE_BUILD_EXTENSION=OFF \
+                -DTEMPLATE_BUILD_TESTS=ON \
+                -DTEMPLATE_BUILD_BENCH=OFF \
+                -DTEMPLATE_CXX_STANDARD=20 \
+                -DTEMPLATE_SANITIZE=address,undefined \
+                -DCMAKE_EXE_LINKER_FLAGS=-lgcc \
+                -DBUCKET_ENABLE_ARCHIVE=ON \
+                -DBUCKET_ENABLE_HTTP=ON
+              cmake --build /tmp/build-san -j2
+              ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+              UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+              ctest --test-dir /tmp/build-san --output-on-failure
+            '
+        # The prebuilt third-party libraries are not ASan-instrumented yet;
+        # this job instruments every project translation unit and records the
+        # third-party coverage limit in docs/SECURITY-GATES.md.
+
+      - name: Fuzz smoke (JSON adapter + URL codec)
+        run: |
+          docker run --rm \
+            -v "$PWD:/work" \
+            -w /work \
+            bucket-build:sanitizer-ci \
+            bash -lc '
+              set -e
+              cmake -S /work -B /tmp/build-fuzz -G Ninja \
+                -DCMAKE_BUILD_TYPE=Debug \
+                -DCMAKE_CXX_COMPILER=clang++ \
+                -DTEMPLATE_ARCH=32 \
+                -DTEMPLATE_BUILD_EXTENSION=OFF \
+                -DTEMPLATE_BUILD_TESTS=OFF \
+                -DTEMPLATE_BUILD_BENCH=OFF \
+                -DTEMPLATE_BUILD_FUZZERS=ON \
+                -DBUCKET_ENABLE_ARCHIVE=OFF \
+                -DBUCKET_ENABLE_HTTP=OFF
+              cmake --build /tmp/build-fuzz -j2
+              cp -r /work/fuzz/corpus /tmp/corpus
+              /tmp/build-fuzz/bucket_sync_fuzz_json \
+                /tmp/corpus/json -runs=2000 -max_total_time=10
+              /tmp/build-fuzz/bucket_sync_fuzz_url_codec \
+                /tmp/corpus/url_codec -runs=2000 -max_total_time=10
+              /tmp/build-fuzz/bucket_sync_fuzz_vpk \
+                /tmp/corpus/vpk -runs=2000 -max_total_time=10
+              /tmp/build-fuzz/bucket_sync_fuzz_toml \
+                /tmp/corpus/toml -runs=2000 -max_total_time=10
+            '
+
+  host-tsan:
+    name: host tests (TSan, core threads)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build project image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: containers/build/Containerfile
+          load: true
+          tags: bucket-build:tsan-ci
+          cache-from: type=gha,scope=bucket-build
+          cache-to: type=gha,mode=max,scope=bucket-build
+
+      - name: Configure, build and test with TSan
+        run: |
+          docker run --rm \
+            --security-opt seccomp=unconfined \
+            -v "$PWD:/work" \
+            -w /work \
+            bucket-build:tsan-ci \
+            bash -lc '
+              set -e
+              # Host-arch shared stacks for the 64-bit TSan job: headers come
+              # from the image, libraries from the 64-bit system runtime.
+              mkdir -p /tmp/archive64/lib /tmp/archive64/include
+              mkdir -p /tmp/http64/lib /tmp/http64/include
+              cp -r /opt/archive-deps/include/. /tmp/archive64/include/
+              cp -r /opt/http-deps/include/. /tmp/http64/include/
+              ln -sf /usr/lib/x86_64-linux-gnu/libarchive.so.13 /tmp/archive64/lib/libarchive.so
+              ln -sf /usr/lib/x86_64-linux-gnu/libzstd.so.1 /tmp/archive64/lib/libzstd.so
+              ln -sf /usr/lib/x86_64-linux-gnu/libz.so.1 /tmp/archive64/lib/libz.so
+              ln -sf /usr/lib/x86_64-linux-gnu/libcurl.so.4 /tmp/http64/lib/libcurl.so
+              ln -sf /usr/lib/x86_64-linux-gnu/libssl.so.3 /tmp/http64/lib/libssl.so
+              ln -sf /usr/lib/x86_64-linux-gnu/libcrypto.so.3 /tmp/http64/lib/libcrypto.so
+              ln -sf /usr/lib/x86_64-linux-gnu/libz.so.1 /tmp/http64/lib/libz.so
+              cmake -S . -B /tmp/build-tsan -G Ninja \
+                -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+                -DTEMPLATE_ARCH=64 \
+                -DTEMPLATE_BUILD_EXTENSION=OFF \
+                -DTEMPLATE_BUILD_TESTS=ON \
+                -DTEMPLATE_BUILD_BENCH=OFF \
+                -DTEMPLATE_CXX_STANDARD=20 \
+                -DTEMPLATE_SANITIZE=thread \
+                -DBUCKET_ENABLE_ARCHIVE=ON \
+                -DBUCKET_ALLOW_HOST_ARCH_ARCHIVE=ON \
+                -DBUCKET_ARCHIVE_ROOT=/tmp/archive64 \
+                -DBUCKET_ENABLE_HTTP=ON \
+                -DBUCKET_ALLOW_HOST_ARCH_HTTP=ON \
+                -DBUCKET_HTTP_ROOT=/tmp/http64 \
+                -DBUCKET_LIBUV_LIBRARY=/usr/lib/x86_64-linux-gnu/libuv.so.1
+              cmake --build /tmp/build-tsan -j2
+              TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1 \
+                setarch x86_64 -R ctest --test-dir /tmp/build-tsan --output-on-failure
+            '
+        # 64-bit host needed: Clang does not support TSan on i386. The job uses
+        # host-arch shared archive/HTTP libraries from the image/system, so our
+        # code is instrumented while third-party libraries are not.
+
+  host-coverage:
+    name: host coverage (GCC gcov)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build project image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: containers/build/Containerfile
+          load: true
+          tags: bucket-build:coverage-ci
+          cache-from: type=gha,scope=bucket-build
+          cache-to: type=gha,mode=max,scope=bucket-build
+
+      - name: Configure, build, test and report gcov
+        run: |
+          docker run --rm \
+            -v "$PWD:/work" \
+            -w /work \
+            bucket-build:coverage-ci \
+            bash -lc '
+              set -e
+              cmake -S . -B /tmp/build-cov -G Ninja \
+                -DCMAKE_BUILD_TYPE=Debug \
+                -DCMAKE_CXX_COMPILER=g++ \
+                -DTEMPLATE_ARCH=32 \
+                -DTEMPLATE_BUILD_EXTENSION=OFF \
+                -DTEMPLATE_BUILD_TESTS=ON \
+                -DTEMPLATE_BUILD_BENCH=OFF \
+                -DTEMPLATE_COVERAGE=ON \
+                -DBUCKET_ENABLE_ARCHIVE=OFF \
+                -DBUCKET_ENABLE_HTTP=OFF
+              cmake --build /tmp/build-cov -j2
+              bash scripts/coverage-report.sh /tmp/build-cov /work/coverage-report
+            '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: host-coverage
+          path: coverage-report/files.tsv
+
+  extension-cfi-probe:
+    name: extension CFI opt-in build probe
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build project image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: containers/build/Containerfile
+          load: true
+          tags: bucket-build:cfi-ci
+          cache-from: type=gha,scope=bucket-build
+          cache-to: type=gha,mode=max,scope=bucket-build
+
+      - name: Build CFI extension and validate gates
+        run: |
+          docker run --rm \
+            -v "$PWD:/work" \
+            -w /work \
+            bucket-build:cfi-ci \
+            bash -lc '
+              set -e
+              cmake -S /work -B /tmp/build-cfi -G Ninja \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_TOOLCHAIN_FILE=/work/cmake/toolchains/clang-strict.cmake \
+                -DTEMPLATE_BUILD_EXTENSION=ON \
+                -DTEMPLATE_BUILD_TESTS=OFF \
+                -DTEMPLATE_BUILD_BENCH=OFF \
+                -DTEMPLATE_ARCH=32 \
+                -DTEMPLATE_CXX_STANDARD=20 \
+                -DTEMPLATE_SM_API_MAX=8 \
+                -DTEMPLATE_GLIBC_MAX=2.36 \
+                -DTEMPLATE_ENABLE_CFI=ON \
+                -DSM_SDK_DIR=/opt/sdk/sourcemod \
+                -DHL2SDK_DIR=/opt/sdk/hl2sdk
+              cmake --build /tmp/build-cfi \
+                --target template_ext check_glibc check_abi -j2
+              bash scripts/check_hardening.sh \
+                /tmp/build-cfi/bucket_sync.ext.2.l4d2.so
+            '
+        # Non-blocking probe: CFI is opt-in until real srcds load/runtime is
+        # validated. The build still has to pass GLIBC, ABI and hardening checks.
+
   plugin:
     name: plugin (${{ matrix.os }})
     strategy:

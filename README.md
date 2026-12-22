@@ -8,7 +8,7 @@ SourceMod extension + plugin that syncs addon assets from object storage
 Built for L4D2, but the sync map is asset-agnostic: VPK, BSP, materials,
 configs and other files all use the same `key -> dest` rules.
 
-Current release: **1.0.3-beta**.
+Current release: **1.0.4-beta**.
 
 ## How it works
 
@@ -34,7 +34,7 @@ pool. The game thread only submits events and reads lock-free progress.
 - idempotent state manifest: repeated `sync` skips unchanged files;
 - overwrite vs rename destination semantics;
 - config is re-read on every `sync` command;
-- two progress bars (`overall` + current file), `sync watch status`;
+- two progress bars (`overall` + current file), `sync status --watch`;
 - no SourceMod/engine calls from worker threads;
 - destructive `sync resetconf` gated by an exact phrase.
 
@@ -66,15 +66,13 @@ Keep `libopendal_c.so` next to the extension.
 ## Commands
 
 ```text
-sync                         reread config; honour the idle delay line, then sync when empty
-sync force                   console only; run the whole queue to completion
-sync map <key|file[,..]>     sync selected entries
-sync cancel | stop           cancel and keep partials
-sync clean [key]             remove .part/.bitmap/.sha256/.durable
-sync prune [dest]            remove target files by dest
-sync status [key]            overall + current-file progress bars
-sync watch status            poll status every 2s
-sync watch stop | off        stop polling
+sync start [--force] [--] [selector]  sync all/selected; --force is console-only
+sync                         short form of sync start
+sync cancel                  cancel and keep partials
+sync clean [--] [selector]   remove .part/.bitmap/.sha256/.durable
+sync prune [--] [dest]       remove target files by dest
+sync status [--watch] [--] [selector]  progress bars / per-entry status
+sync watch [stop]            start or stop polling every 2s
 sync reload                  reread config only
 sync resetconf yes do as i say  reset config templates (destructive)
 sync help                    full command contract

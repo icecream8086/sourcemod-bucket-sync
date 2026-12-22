@@ -41,9 +41,8 @@ using Json = nlohmann::json;
         return std::nullopt;
     std::uint64_t value = 0;
     const auto *first = text.data();
-    const auto *last = first + text.size();
-    const auto result = std::from_chars(first, last, value);
-    if (result.ec != std::errc{} || result.ptr != last)
+    const auto result = std::from_chars(first, text.end(), value);
+    if (result.ec != std::errc{} || result.ptr != text.end())
         return std::nullopt;
     return value;
 }

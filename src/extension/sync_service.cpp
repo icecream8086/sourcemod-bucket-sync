@@ -30,7 +30,12 @@ bool MatchesKey(const SyncEntry &entry, std::string_view filter)
 
 } // namespace
 
-int SyncApplicationService::Start(WorkerPool &pool, bool force,
+void SyncApplicationService::Log(EventLevel level, std::string message)
+{
+    events_.Publish(LogEvent{level, "sync", std::move(message)});
+}
+
+int SyncApplicationService::Start(TaskExecutor &pool, bool force,
                                   std::vector<std::string> filters)
 {
     if (!runs_.IsIdle())
@@ -56,7 +61,7 @@ int SyncApplicationService::Start(WorkerPool &pool, bool force,
                     joined += ",";
                 joined += filter;
             }
-            diagnostics_.Error("no map matched: " + joined);
+            Log(EventLevel::Error, "no map matched: " + joined);
             return 3;
         }
     }
@@ -66,7 +71,7 @@ int SyncApplicationService::Start(WorkerPool &pool, bool force,
         [this, force, config = std::move(config)](
             CancellationToken &token) { RunSync(token, config, force); },
         [this](std::string_view message) {
-            diagnostics_.Error("worker: " + std::string(message));
+            Log(EventLevel::Error, "worker: " + std::string(message));
         });
 }
 
@@ -80,10 +85,10 @@ void SyncApplicationService::OnPlayerJoined()
     switch (runs_.OnPlayerJoined(progress_))
     {
     case RunController::PlayerJoin::ContinueForced:
-        diagnostics_.Info("player joined; forced sync continues");
+        Log(EventLevel::Info, "player joined; forced sync continues");
         break;
     case RunController::PlayerJoin::Cancel:
-        diagnostics_.Info(
+        Log(EventLevel::Info,
             "player joined; cancelling sync (sync force keeps running)");
         break;
     case RunController::PlayerJoin::Ignored:
@@ -94,31 +99,32 @@ void SyncApplicationService::OnPlayerJoined()
 void SyncApplicationService::RunSync(const CancellationToken &token,
                                      const SyncConfig &config, bool forced)
 {
-    const auto backend_start = std::chrono::steady_clock::now();
-    std::string backend_error;
-    auto backend = dependencies_.make_backend(config.storage, backend_error);
+    const auto backend_start = clock_.Now();
+    Result<std::unique_ptr<StorageBackend>> backend =
+        dependencies_.make_backend(config.storage);
     const auto backend_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now() - backend_start);
+            clock_.Now() - backend_start);
     if (!backend)
     {
-        diagnostics_.Error("backend: " + backend_error);
+        Log(EventLevel::Error, "backend: " + backend.error().Format());
         progress_.SetState(SyncState::Failed);
+        events_.Publish(ProgressEvent{progress_.Snapshot()});
         return;
     }
 
-    diagnostics_.Info("backend init ms=" +
-                      std::to_string(backend_ms.count()));
+    Log(EventLevel::Info,
+        "backend init ms=" + std::to_string(backend_ms.count()));
 
-    std::string http_error;
-    std::unique_ptr<HttpTransport> http =
-        dependencies_.make_http(http_error);
+    Result<std::unique_ptr<HttpTransport>> http = dependencies_.make_http();
     std::unique_ptr<RemoteResolver> resolver;
     if (http)
     {
         resolver = dependencies_.make_resolver(
-            *http, config.remote,
-            [this](std::string_view message) { diagnostics_.Info(message); });
+            **http, config.remote,
+            [this](std::string_view message) {
+                Log(EventLevel::Info, std::string(message));
+            });
         const char *details_api = "legacy";
         if (config.remote.steam.details_api ==
             SteamDetailsApi::SteamWorkshopDownloader)
@@ -126,7 +132,7 @@ void SyncApplicationService::RunSync(const CancellationToken &token,
         else if (config.remote.steam.details_api ==
                  SteamDetailsApi::PublishedFileService)
             details_api = "publishedfileservice";
-        diagnostics_.Info(
+        Log(EventLevel::Info,
             std::string("remote resolver ready anonymous=") +
             (config.remote.anonymous ? "true" : "false") + " steam_key=" +
             (config.remote.steam.api_key ? "set" : "none") +
@@ -141,19 +147,22 @@ void SyncApplicationService::RunSync(const CancellationToken &token,
     }
     else
     {
-        diagnostics_.Info("remote sources disabled: " + http_error);
+        Log(EventLevel::Info,
+            "remote sources disabled: " + http.error().Format());
     }
 
     OwnershipRepository ownership =
         dependencies_.make_ownership(config.options.state_path);
     ChunkedDownloader downloader(
-        *backend, config, progress_, token,
-        [this](std::string_view message) { diagnostics_.Info(message); },
+        **backend, config, progress_, token,
+        [this](std::string_view message) {
+            Log(EventLevel::Info, std::string(message));
+        },
         forced, resolver.get(), std::move(ownership));
     const Result<void> download_result = downloader.Run();
     if (!download_result)
     {
-        diagnostics_.Error("sync: " + download_result.error().Format());
+        Log(EventLevel::Error, "sync: " + download_result.error().Format());
         progress_.SetState(token.IsCancelled() ? SyncState::Cancelling
                                                : SyncState::Failed);
     }
@@ -161,6 +170,7 @@ void SyncApplicationService::RunSync(const CancellationToken &token,
     {
         progress_.SetState(SyncState::Completed);
     }
+    events_.Publish(ProgressEvent{progress_.Snapshot()});
 }
 
 } // namespace bucket_sync

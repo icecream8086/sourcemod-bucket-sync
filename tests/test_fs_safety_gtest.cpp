@@ -1,15 +1,17 @@
 #include "bucket_sync/config.h"
 #include "bucket_sync/archive_manifest.h"
-#include "bucket_sync/maintenance/archive_gc.h"
-#include "bucket_sync/download/file_sink.h"
+#include "archive_gc.h"
+#include "file_sink.h"
 #include "bucket_sync/sha256.h"
-#include "bucket_sync/download/publisher.h"
-#include "bucket_sync/download/resume_store.h"
+#include "publisher.h"
+#include "resume_store.h"
 #include "bucket_sync/download/target_policy.h"
 #include "bucket_sync/downloader.h"
 #include "bucket_sync/state_store.h"
 
 #include <gtest/gtest.h>
+
+#include "maintenance_test_helpers.h"
 
 #include <atomic>
 #include <filesystem>
@@ -88,7 +90,7 @@ protected:
         const std::string key = record.key;
         state.UpdateArchive(dest_key, key, std::move(record));
         std::string error;
-        ASSERT_TRUE(state.Save(error)) << error;
+        ASSERT_TRUE(state.Save());
     }
 
     void WriteManifestRecord(std::string dest, std::string key,
@@ -160,7 +162,7 @@ TEST_F(FsSafetyTest, StateLoadsLegacySingleArchiveRecord)
 
     StateStore state(config_.options.state_path);
     std::string error;
-    ASSERT_TRUE(state.Load(error)) << error;
+    ASSERT_TRUE(state.Load());
     const auto *records = state.FindArchives("addons");
     ASSERT_NE(records, nullptr);
     EXPECT_EQ(records->size(), 1u);
@@ -421,7 +423,7 @@ TEST_F(FsSafetyTest, CleanPlanIsReadOnlyUntilExecute)
 
     StateStore state(config_.options.state_path);
     std::string error;
-    ASSERT_TRUE(state.Load(error)) << error;
+    ASSERT_TRUE(state.Load());
     ArchiveManifestStore manifests(
         ArchiveManifestDirectory(config_.options.state_path));
     maintenance_internal::OrphanArchivePlan plan;
@@ -552,14 +554,13 @@ TEST_F(FsSafetyTest, CleanRemovesOrphanArchiveRecord)
     orphan.identity = "etag:old";
     orphan.managed_files = true;
     state.UpdateArchive("addons/gone", orphan.key, std::move(orphan));
-    std::string save_error;
-    ASSERT_TRUE(state.Save(save_error)) << save_error;
+    ASSERT_TRUE(state.Save());
 
     std::string error;
     (void)CleanLegacyCompat(config_, error);
 
     StateStore after(config_.options.state_path);
-    ASSERT_TRUE(after.Load(save_error)) << save_error;
+    ASSERT_TRUE(after.Load());
     EXPECT_EQ(after.FindArchive("addons/gone", "packs/gone.tar.zst"), nullptr);
 }
 
@@ -640,8 +641,7 @@ TEST_F(FsSafetyTest, RemotePruneRemovesOnlyRecordedParts)
                  std::string(64, '0'));
     state.Update("addons/shared/p2.bin", "https://cdn.test/p2.bin", 3,
                  std::string(64, '0'));
-    std::string save_error;
-    ASSERT_TRUE(state.Save(save_error)) << save_error;
+    ASSERT_TRUE(state.Save());
 
     std::string error;
     const std::size_t removed = PruneLegacyCompat(config_, error);
@@ -681,7 +681,7 @@ TEST_F(FsSafetyTest, TargetPolicyNormalizesTrailingSlash)
 
     config_.options.archive.into_subdir = false;
     TargetPolicy policy(config_);
-    EXPECT_EQ(policy.target(entry), root_ / "addons");
+    EXPECT_EQ(policy.target(entry).Path(), root_ / "addons");
     EXPECT_EQ(policy.staging(entry), root_ / "addons.extract.tmp");
     EXPECT_EQ(policy.merge(entry), root_ / "addons.merge.tmp");
 }
@@ -696,7 +696,7 @@ TEST_F(FsSafetyTest, TargetPolicyArchiveSubdir)
 
     config_.options.archive.into_subdir = true;
     TargetPolicy policy(config_);
-    EXPECT_EQ(policy.target(entry), root_ / "addons/foo");
+    EXPECT_EQ(policy.target(entry).Path(), root_ / "addons/foo");
     EXPECT_EQ(policy.staging(entry), root_ / "addons/foo.extract.tmp");
     EXPECT_EQ(policy.archive_stem(entry), "foo");
 }

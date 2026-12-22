@@ -1,6 +1,7 @@
 #include "bucket_sync/archive.h"
 #include "bucket_sync/backend.h"
 #include "bucket_sync/downloader.h"
+#include "maintenance_test_helpers.h"
 
 #include <archive.h>
 #include <archive_entry.h>
@@ -24,6 +25,11 @@
 
 namespace
 {
+
+bucket_sync::OwnershipRepository TestOwnership(const bucket_sync::SyncConfig &config)
+{
+    return bucket_sync::OwnershipRepository(config.options.state_path);
+}
 
 class MemoryStream final : public bucket_sync::ByteStream
 {
@@ -58,32 +64,28 @@ public:
     bool stream_enabled = false;
     bool short_stream = false;
 
-    bool Stat(std::string_view key, bucket_sync::ObjectInfo &info,
-              std::string &error) override
+    bucket_sync::Result<bucket_sync::ObjectInfo>
+    Stat(std::string_view key) override
     {
         const auto it = objects.find(std::string(key));
         if (it == objects.end())
-        {
-            error = "not found";
-            return false;
-        }
+            return bucket_sync::Fail("not found");
+        bucket_sync::ObjectInfo info;
         info.size = it->second.size();
         // A stable source identity lets after-mode resume work in tests just
         // like an OpenDAL etag in production.
         info.etag = std::to_string(std::hash<std::string>{}(it->second));
-        return true;
+        return info;
     }
 
-    bool ReadRange(std::string_view key, std::uint64_t offset,
-                   std::span<std::byte> out, std::string &error) override
+    bucket_sync::Result<void> ReadRange(std::string_view key,
+                                        std::uint64_t offset,
+                                        std::span<std::byte> out) override
     {
         ++range_calls;
         const auto it = objects.find(std::string(key));
         if (it == objects.end() || offset + out.size() > it->second.size())
-        {
-            error = "range not found";
-            return false;
-        }
+            return bucket_sync::Fail("range not found");
         const auto source =
             std::span(it->second).subspan(static_cast<std::size_t>(offset),
                                           out.size());
@@ -92,27 +94,24 @@ public:
                            return static_cast<std::byte>(
                                static_cast<unsigned char>(c));
                        });
-        return true;
+        return {};
     }
 
-    std::unique_ptr<bucket_sync::ByteStream>
-    OpenReader(std::string_view key, const bucket_sync::ReaderTuning &,
-               std::string &error) override
+    bucket_sync::Result<std::unique_ptr<bucket_sync::ByteStream>>
+    OpenReader(std::string_view key,
+               const bucket_sync::ReaderTuning &) override
     {
         if (!stream_enabled)
-        {
-            error = "streaming disabled in test backend";
-            return nullptr;
-        }
+            return bucket_sync::Fail("streaming disabled in test backend");
         const auto it = objects.find(std::string(key));
         if (it == objects.end())
-        {
-            error = "not found";
-            return nullptr;
-        }
-        return std::make_unique<MemoryStream>(
-            short_stream && it->second.size() > 1 ? it->second.substr(0, it->second.size() - 1)
-                                                  : it->second);
+            return bucket_sync::Fail("not found");
+        std::unique_ptr<bucket_sync::ByteStream> stream =
+            std::make_unique<MemoryStream>(
+                short_stream && it->second.size() > 1
+                    ? it->second.substr(0, it->second.size() - 1)
+                    : it->second);
+        return stream;
     }
 };
 
@@ -126,22 +125,20 @@ public:
     {
     }
 
-    bool Stat(std::string_view key, bucket_sync::ObjectInfo &info,
-              std::string &error) override
+    bucket_sync::Result<bucket_sync::ObjectInfo>
+    Stat(std::string_view key) override
     {
-        return inner_.Stat(key, info, error);
+        return inner_.Stat(key);
     }
 
-    bool ReadRange(std::string_view key, std::uint64_t offset,
-                   std::span<std::byte> out, std::string &error) override
+    bucket_sync::Result<void> ReadRange(std::string_view key,
+                                        std::uint64_t offset,
+                                        std::span<std::byte> out) override
     {
         ++calls_;
         if (calls_ == fail_call_)
-        {
-            error = "range not found";
-            return false;
-        }
-        return inner_.ReadRange(key, offset, out, error);
+            return bucket_sync::Fail("range not found");
+        return inner_.ReadRange(key, offset, out);
     }
 
 private:
@@ -155,17 +152,18 @@ class RecordingBackend final : public bucket_sync::StorageBackend
 public:
     explicit RecordingBackend(MemoryBackend &inner) : inner_(inner) {}
 
-    bool Stat(std::string_view key, bucket_sync::ObjectInfo &info,
-              std::string &error) override
+    bucket_sync::Result<bucket_sync::ObjectInfo>
+    Stat(std::string_view key) override
     {
-        return inner_.Stat(key, info, error);
+        return inner_.Stat(key);
     }
 
-    bool ReadRange(std::string_view key, std::uint64_t offset,
-                   std::span<std::byte> out, std::string &error) override
+    bucket_sync::Result<void> ReadRange(std::string_view key,
+                                        std::uint64_t offset,
+                                        std::span<std::byte> out) override
     {
         offsets_.push_back(offset);
-        return inner_.ReadRange(key, offset, out, error);
+        return inner_.ReadRange(key, offset, out);
     }
 
     [[nodiscard]] const std::vector<std::uint64_t> &Offsets() const
@@ -480,7 +478,8 @@ int main()
         bucket_sync::ProgressTracker stream_progress;
         bucket_sync::CancellationToken stream_token;
         bucket_sync::ChunkedDownloader stream_downloader(
-            backend, config, stream_progress, stream_token, {}, false);
+            backend, config, stream_progress, stream_token, {}, false, nullptr,
+            TestOwnership(config));
         const auto stream_result = stream_downloader.Run();
         ok = static_cast<bool>(stream_result) &&
              ReadText(config.options.root / "addons/streamed/dir/hello.txt") ==
@@ -509,7 +508,8 @@ int main()
             bucket_sync::ProgressTracker direct_progress;
             bucket_sync::CancellationToken direct_token;
             bucket_sync::ChunkedDownloader direct_downloader(
-                backend, config, direct_progress, direct_token, {}, false);
+                backend, config, direct_progress, direct_token, {}, false,
+                nullptr, TestOwnership(config));
             const auto direct_result = direct_downloader.Run();
             ok = static_cast<bool>(direct_result) &&
                  backend.range_calls == 0 &&
@@ -545,7 +545,8 @@ int main()
             bucket_sync::ProgressTracker short_progress;
             bucket_sync::CancellationToken short_token;
             bucket_sync::ChunkedDownloader short_downloader(
-                backend, config, short_progress, short_token, {}, false);
+                backend, config, short_progress, short_token, {}, false, nullptr,
+                TestOwnership(config));
             const auto short_result = short_downloader.Run();
             ok = !short_result && backend.range_calls == 0 &&
                  !std::filesystem::exists(config.options.root /
@@ -581,7 +582,8 @@ int main()
             bucket_sync::ProgressTracker nested_progress;
             bucket_sync::CancellationToken nested_token;
             bucket_sync::ChunkedDownloader nested_downloader(
-                backend, config, nested_progress, nested_token, {}, false);
+                backend, config, nested_progress, nested_token, {}, false,
+                nullptr, TestOwnership(config));
             const auto nested_result = nested_downloader.Run();
             ok = static_cast<bool>(nested_result) &&
                  ReadText(config.options.root /
@@ -617,7 +619,8 @@ int main()
             bucket_sync::ProgressTracker shared_progress;
             bucket_sync::CancellationToken shared_token;
             bucket_sync::ChunkedDownloader shared_downloader(
-                backend, config, shared_progress, shared_token, {}, false);
+                backend, config, shared_progress, shared_token, {}, false,
+                nullptr, TestOwnership(config));
             const auto shared_result = shared_downloader.Run();
             const auto shared_prune_report =
                 bucket_sync::PruneDownloadedFilesReport(config);
@@ -654,12 +657,12 @@ int main()
             bucket_sync::ProgressTracker group_progress;
             bucket_sync::CancellationToken group_token;
             bucket_sync::ChunkedDownloader group_downloader(
-                backend, config, group_progress, group_token, {}, false);
+                backend, config, group_progress, group_token, {}, false, nullptr,
+                TestOwnership(config));
             const auto group_result = group_downloader.Run();
             bucket_sync::StateStore state(config.options.state_path);
-            std::string state_error;
             const auto *records =
-                state.Load(state_error)
+                state.Load()
                     ? state.FindArchives("addons/shared")
                     : nullptr;
             const bool both = records != nullptr && records->size() == 2 &&
@@ -677,7 +680,7 @@ int main()
                      "keep";
             if (!ok)
                 std::cerr << "group shared target failed: "
-                          << (group_result ? state_error
+                          << (group_result ? std::string("state manifest unreadable")
                                            : group_result.error().Format())
                           << '\n';
         }
@@ -689,7 +692,8 @@ int main()
             bucket_sync::ProgressTracker idem_progress;
             bucket_sync::CancellationToken idem_token;
             bucket_sync::ChunkedDownloader idem_downloader(
-                backend, config, idem_progress, idem_token, {}, false);
+                backend, config, idem_progress, idem_token, {}, false, nullptr,
+                TestOwnership(config));
             const auto idem_result = idem_downloader.Run();
             ok = static_cast<bool>(idem_result) && backend.range_calls == 0;
             if (!ok)
@@ -739,7 +743,8 @@ int main()
             bucket_sync::ProgressTracker conf_progress;
             bucket_sync::CancellationToken conf_token;
             bucket_sync::ChunkedDownloader conf_downloader(
-                backend, config, conf_progress, conf_token, {}, false);
+                backend, config, conf_progress, conf_token, {}, false, nullptr,
+                TestOwnership(config));
             const auto conf_result = conf_downloader.Run();
             ok = !conf_result &&
                  conf_result.error().message.find(
@@ -774,7 +779,8 @@ int main()
             bucket_sync::ProgressTracker bad_progress;
             bucket_sync::CancellationToken bad_token;
             bucket_sync::ChunkedDownloader bad_downloader(
-                backend, config, bad_progress, bad_token, {}, false);
+                backend, config, bad_progress, bad_token, {}, false, nullptr,
+                TestOwnership(config));
             const auto bad_result = bad_downloader.Run();
             ok = !bad_result &&
                  !std::filesystem::exists(config.options.root /
@@ -796,7 +802,8 @@ int main()
             bucket_sync::ProgressTracker after_progress;
             bucket_sync::CancellationToken after_token;
             bucket_sync::ChunkedDownloader after_downloader(
-                backend, config, after_progress, after_token, {}, false);
+                backend, config, after_progress, after_token, {}, false, nullptr,
+                TestOwnership(config));
             const auto after_result = after_downloader.Run();
             ok = static_cast<bool>(after_result) &&
                  ReadText(config.options.root / "addons/aftered/hello.txt") ==
@@ -816,7 +823,8 @@ int main()
             bucket_sync::ProgressTracker skip_progress;
             bucket_sync::CancellationToken skip_token;
             bucket_sync::ChunkedDownloader skip_downloader(
-                backend, config, skip_progress, skip_token, {}, false);
+                backend, config, skip_progress, skip_token, {}, false, nullptr,
+                TestOwnership(config));
             const auto skip_result = skip_downloader.Run();
             ok = static_cast<bool>(skip_result) && backend.range_calls == 0 &&
                  ReadText(config.options.root /
@@ -838,7 +846,8 @@ int main()
             bucket_sync::ProgressTracker repair_progress;
             bucket_sync::CancellationToken repair_token;
             bucket_sync::ChunkedDownloader repair_downloader(
-                backend, config, repair_progress, repair_token, {}, false);
+                backend, config, repair_progress, repair_token, {}, false,
+                nullptr, TestOwnership(config));
             const auto repair_result = repair_downloader.Run();
             ok = static_cast<bool>(repair_result) &&
                  backend.range_calls > 0 &&
@@ -874,7 +883,8 @@ int main()
                 bucket_sync::ProgressTracker progress;
                 bucket_sync::CancellationToken token;
                 bucket_sync::ChunkedDownloader downloader(
-                    backend, formats, progress, token, {}, false);
+                    backend, formats, progress, token, {}, false, nullptr,
+                    TestOwnership(formats));
                 return downloader.Run();
             };
 
@@ -980,7 +990,8 @@ int main()
             bucket_sync::ProgressTracker first_progress;
             bucket_sync::CancellationToken first_token;
             bucket_sync::ChunkedDownloader first_downloader(
-                flaky, resume_config, first_progress, first_token, {}, false);
+                flaky, resume_config, first_progress, first_token, {}, false,
+                nullptr, TestOwnership(resume_config));
             const auto first_result = first_downloader.Run();
 
             std::error_code size_ec;
@@ -1007,7 +1018,7 @@ int main()
                 bucket_sync::CancellationToken second_token;
                 bucket_sync::ChunkedDownloader second_downloader(
                     recorder, resume_config, second_progress, second_token, {},
-                    false);
+                    false, nullptr, TestOwnership(resume_config));
                 const auto second_result = second_downloader.Run();
                 ok = static_cast<bool>(second_result) &&
                      !recorder.Offsets().empty() &&

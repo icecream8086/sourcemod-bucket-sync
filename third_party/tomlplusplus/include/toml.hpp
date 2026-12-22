@@ -15478,7 +15478,15 @@ TOML_IMPL_NAMESPACE_START
 		{
 			return_if_error({});
 			assert_not_eof();
-			TOML_ASSERT_ASSUME(is_bare_key_character(*cp) || is_string_delimiter(*cp));
+			// Local hardening patch: malformed table headers such as
+			// "[[[Gfilesfiles]][]" reach parse_key with '[' under
+			// TOML_EXCEPTIONS=0. Return a parse error instead of relying on
+			// an assertion/assumption that disappears in release builds.
+			if (!is_bare_key_character(*cp) && !is_string_delimiter(*cp))
+			{
+				set_error("expected key"sv);
+				return false;
+			}
 			push_parse_scope("key"sv);
 
 			key_buffer.clear();

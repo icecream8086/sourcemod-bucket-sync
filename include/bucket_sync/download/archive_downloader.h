@@ -1,6 +1,7 @@
 #pragma once
 
 #include "bucket_sync/async.h"
+#include "bucket_sync/clock.h"
 #include "bucket_sync/download/job.h"
 #include "bucket_sync/download/target_policy.h"
 #include "bucket_sync/progress.h"
@@ -27,20 +28,22 @@ class ArchiveDownloader
 {
 public:
     using LogFn = std::function<void(std::string_view)>;
-    using ReadRangeFn = std::function<bool(ByteSource &, std::uint64_t,
-                                           std::span<std::byte>, std::string &)>;
+    using ReadRangeFn =
+        std::function<Result<void>(ByteSource &, std::uint64_t,
+                                   std::span<std::byte>)>;
 
     struct Context
     {
         const SyncOptions &options;
         StateStore &state;
-        OwnershipRepository *ownership = nullptr;
+        OwnershipRepository &ownership;
         const TargetPolicy &targets;
         ProgressTracker &progress;
         const CancellationToken &token;
         ReadRangeFn read_range;
         LogFn log;
         bool unlimited_retry = false;
+        const Clock &clock = SystemClockRef();
     };
 
     explicit ArchiveDownloader(Context context);
@@ -59,14 +62,14 @@ public:
         std::map<std::string, StateStore::ArchiveFile> files;
     };
 
-    [[nodiscard]] bool Run(const DownloadJob &job, std::uint64_t index,
-                           std::string &error);
+    [[nodiscard]] Result<void> Run(const DownloadJob &job,
+                                   std::uint64_t index);
 
     // Stage-only variant used by the target-group publisher. It extracts into
     // `staging` and returns the manifest without publishing or touching state.
-    [[nodiscard]] bool RunStaged(const DownloadJob &job, std::uint64_t index,
-                                 const std::filesystem::path &staging,
-                                 StagedArchive &staged, std::string &error);
+    [[nodiscard]] Result<void>
+    RunStaged(const DownloadJob &job, std::uint64_t index,
+              const std::filesystem::path &staging, StagedArchive &staged);
 
 private:
     [[nodiscard]] bool RunMode(const DownloadJob &item, std::uint64_t index,

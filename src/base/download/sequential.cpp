@@ -1,4 +1,4 @@
-#include "bucket_sync/download/sequential.h"
+#include "sequential.h"
 
 namespace bucket_sync
 {
@@ -17,7 +17,7 @@ Result<void> SequentialCopy(const SequentialRead &read, ByteSink &sink,
 
         Result<std::size_t> got = read(buffer);
         if (!got)
-            return Fail(got.error().message);
+            return Fail(got.error());
         if (*got == 0)
             return {};
         if (*got > buffer.size())

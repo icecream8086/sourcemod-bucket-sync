@@ -36,31 +36,28 @@ class StorageBackend
 public:
     virtual ~StorageBackend() = default;
 
-    [[nodiscard]] virtual bool Stat(std::string_view key, ObjectInfo &info,
-                                    std::string &error) = 0;
+    [[nodiscard]] virtual Result<ObjectInfo> Stat(std::string_view key) = 0;
 
     // Reads exactly out.size() bytes at offset. Returns false on short read.
-    [[nodiscard]] virtual bool ReadRange(std::string_view key, std::uint64_t offset,
-                                         std::span<std::byte> out,
-                                         std::string &error) = 0;
+    [[nodiscard]] virtual Result<void>
+    ReadRange(std::string_view key, std::uint64_t offset,
+              std::span<std::byte> out) = 0;
 
     // True streaming through OpenDAL's blocking reader. The backend owns
     // prefetch/concurrency/chunk sizing; the downloader must not reimplement
     // range scheduling when this succeeds.
-    [[nodiscard]] virtual std::unique_ptr<ByteStream>
-    OpenReader(std::string_view key, const ReaderTuning &tuning,
-               std::string &error)
+    [[nodiscard]] virtual Result<std::unique_ptr<ByteStream>>
+    OpenReader(std::string_view key, const ReaderTuning &tuning)
     {
         (void)key;
         (void)tuning;
-        error = "this backend does not support streaming readers";
-        return nullptr;
+        return Fail("this backend does not support streaming readers");
     }
 };
 
-// Creates the backend described by [storage]. Returns nullptr and fills error
-// when the backend type is unsupported or the native library is unavailable.
-[[nodiscard]] std::unique_ptr<StorageBackend> CreateBackend(const StorageConfig &config,
-                                                            std::string &error);
+// Creates the backend described by [storage]. Fails when the backend type is
+// unsupported or the native library is unavailable.
+[[nodiscard]] Result<std::unique_ptr<StorageBackend>>
+CreateBackend(const StorageConfig &config);
 
 } // namespace bucket_sync

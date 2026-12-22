@@ -1,5 +1,7 @@
 #pragma once
 
+#include "bucket_sync/result.h"
+
 #include <string>
 #include <string_view>
 
@@ -10,8 +12,7 @@ namespace bucket_sync
 // %20 without creating a literal "%20" file. Object keys stay raw because
 // OpenDAL escapes them for HTTP. Set [sync].filename_encoding = "raw" to
 // disable filename decoding.
-[[nodiscard]] bool DecodeUrlKey(std::string_view input, std::string &output,
-                                std::string &error);
+[[nodiscard]] Result<std::string> DecodeUrlKey(std::string_view input);
 
 // Percent-encode a path segment for diagnostics/state display.
 [[nodiscard]] std::string EncodeUrlPathSegment(std::string_view input);

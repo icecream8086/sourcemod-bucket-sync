@@ -65,61 +65,94 @@ def start_reply(result):
                  If(result == REFUSED, REPLY_REFUSED, REPLY_FAILED)))
 
 
-# HandleSync sub-branches
-(HELP, CANCEL, CLEAN_ALL, CLEAN_KEY, PRUNE_ALL, PRUNE_KEY,
- MAP_USAGE, MAP_START, WATCH_STOP, WATCH_STATUS, WATCH_USAGE,
- RESET_OK, RESET_REFUSED, RELOAD, FORCE, STATUS_ALL, STATUS_SINGLE,
- STATUS_MISS, START, UNKNOWN) = range(20)
+# HandleSync sub-branches after the Round 3 grammar convergence.
+(HELP, HELP_USAGE, CANCEL, CANCEL_USAGE, CLEAN_ALL, CLEAN_KEY, CLEAN_USAGE,
+ PRUNE_ALL, PRUNE_KEY, PRUNE_USAGE,
+ START_ALL, START_SELECTED, FORCE_ALL, FORCE_SELECTED, START_USAGE,
+ WATCH_START, WATCH_STOP, WATCH_USAGE,
+ RESET_OK, RESET_REFUSED, RELOAD, RELOAD_USAGE,
+ STATUS_ALL, STATUS_WATCH, STATUS_SINGLE, STATUS_MISS, STATUS_USAGE,
+ UNKNOWN) = range(28)
 
 BRANCH_NAMES = {
     HELP: "help",
+    HELP_USAGE: "help(usage)",
     CANCEL: "cancel",
+    CANCEL_USAGE: "cancel(usage)",
     CLEAN_ALL: "clean(all)",
     CLEAN_KEY: "clean(key)",
+    CLEAN_USAGE: "clean(usage)",
     PRUNE_ALL: "prune(all)",
     PRUNE_KEY: "prune(key)",
-    MAP_USAGE: "map(usage)",
-    MAP_START: "map(start)",
+    PRUNE_USAGE: "prune(usage)",
+    START_ALL: "start(all)",
+    START_SELECTED: "start(selected)",
+    FORCE_ALL: "start(force all)",
+    FORCE_SELECTED: "start(force selected)",
+    START_USAGE: "start(usage)",
+    WATCH_START: "watch(start)",
     WATCH_STOP: "watch(stop)",
-    WATCH_STATUS: "watch(status)",
     WATCH_USAGE: "watch(usage)",
     RESET_OK: "resetconf(ok)",
     RESET_REFUSED: "resetconf(refused)",
     RELOAD: "reload",
-    FORCE: "force",
+    RELOAD_USAGE: "reload(usage)",
     STATUS_ALL: "status(all)",
+    STATUS_WATCH: "status(watch)",
     STATUS_SINGLE: "status(single)",
     STATUS_MISS: "status(no-match)",
-    START: "start",
+    STATUS_USAGE: "status(usage)",
     UNKNOWN: "unknown",
 }
 
 
-def impl_branch(arg, arg2, args, index_found):
-    """Mirror the if-chain in HandleSync, including sub-branches."""
-    stop = Or(arg2 == v("off"), arg2 == v("stop"),
-              arg2 == v("status stop"), arg2 == v("status off"))
-    return If(Or(arg == v("help"), arg == v("?")), HELP,
-           If(Or(arg == v("cancel"), arg == v("stop")), CANCEL,
+def impl_branch(arg, tail, args, index_found, parse_invalid, force_flag,
+                watch_flag, selector_present, operand_invalid,
+                operand_present):
+    """Mirror the if-chain in HandleSync after canonical normalization."""
+    stop = Or(tail == v("off"), tail == v("stop"),
+              tail == v("status stop"), tail == v("status off"))
+    is_force = arg == v("force")
+    is_map = arg == v("map")
+    start_invalid = If(is_force, tail != v(""),
+                       If(is_map, tail == v(""), parse_invalid))
+    effective_force = If(is_force, True,
+                         If(is_map, False, force_flag))
+    effective_selector = If(is_map, True,
+                            If(is_force, False, selector_present))
+    start_branch = If(start_invalid, START_USAGE,
+                      If(effective_force,
+                         If(effective_selector, FORCE_SELECTED, FORCE_ALL),
+                         If(effective_selector, START_SELECTED, START_ALL)))
+    status_usage = Or(parse_invalid, And(selector_present, watch_flag))
+    return If(Or(arg == v("help"), arg == v("?")),
+              If(tail == v(""), HELP, HELP_USAGE),
+           If(Or(arg == v("cancel"), arg == v("stop")),
+              If(tail == v(""), CANCEL, CANCEL_USAGE),
            If(Or(arg == v("clean"), arg == v("cleanup")),
-              If(arg2 == v(""), CLEAN_ALL, CLEAN_KEY),
+              If(operand_invalid, CLEAN_USAGE,
+                 If(operand_present, CLEAN_KEY, CLEAN_ALL)),
            If(arg == v("prune"),
-              If(arg2 == v(""), PRUNE_ALL, PRUNE_KEY),
-           If(arg == v("map"),
-              If(arg2 == v(""), MAP_USAGE, MAP_START),
+              If(operand_invalid, PRUNE_USAGE,
+                 If(operand_present, PRUNE_KEY, PRUNE_ALL)),
+           If(Or(arg == v(""), arg == v("start"), arg == v("force"),
+                 arg == v("map")), start_branch,
+           If(arg == v("status"),
+              If(status_usage, STATUS_USAGE,
+                 If(watch_flag, STATUS_WATCH,
+                    If(selector_present,
+                       If(index_found, STATUS_SINGLE, STATUS_MISS),
+                       STATUS_ALL))),
            If(arg == v("watch"),
               If(stop, WATCH_STOP,
-                 If(arg2 == v("status"), WATCH_STATUS, WATCH_USAGE)),
+                 If(Or(tail == v(""), tail == v("status")),
+                    WATCH_START, WATCH_USAGE)),
            If(arg == v("resetconf"),
-              If(And(args == 6, arg2 == v("yes do as i say")),
+              If(And(args == 6, tail == v("yes do as i say")),
                  RESET_OK, RESET_REFUSED),
-           If(arg == v("reload"), RELOAD,
-           If(arg == v("force"), FORCE,
-           If(arg == v("status"),
-              If(arg2 == v(""), STATUS_ALL,
-                 If(index_found, STATUS_SINGLE, STATUS_MISS)),
-           If(arg == v(""), START,
-              UNKNOWN)))))))))))
+           If(arg == v("reload"),
+              If(tail == v(""), RELOAD, RELOAD_USAGE),
+              UNKNOWN)))))))))
 
 
 def check_start_gate(c: Checker) -> None:
@@ -184,36 +217,73 @@ def check_reply_mapping(c: Checker) -> None:
 def check_branch_reachability(c: Checker) -> None:
     """Every branch inside HandleSync must be reachable by some input."""
     arg = String("branch_arg")
-    arg2 = String("branch_arg2")
+    tail = String("branch_tail")
     args = Int("branch_args")
     index_found = Bool("branch_index_found")
-    branch = impl_branch(arg, arg2, args, index_found)
+    parse_invalid = Bool("branch_parse_invalid")
+    force_flag = Bool("branch_force_flag")
+    watch_flag = Bool("branch_watch_flag")
+    selector_present = Bool("branch_selector_present")
+    operand_invalid = Bool("branch_operand_invalid")
+    operand_present = Bool("branch_operand_present")
+    branch = impl_branch(arg, tail, args, index_found, parse_invalid,
+                         force_flag, watch_flag, selector_present,
+                         operand_invalid, operand_present)
 
     witnesses = [
-        (HELP, [args == 1, arg == v("help"), arg2 == v("")]),
-        (CANCEL, [args == 1, arg == v("cancel"), arg2 == v("")]),
-        (CLEAN_ALL, [args == 1, arg == v("clean"), arg2 == v("")]),
-        (CLEAN_KEY, [args == 2, arg == v("clean"), arg2 == v("a.vpk")]),
-        (PRUNE_ALL, [args == 1, arg == v("prune"), arg2 == v("")]),
-        (PRUNE_KEY, [args == 2, arg == v("prune"), arg2 == v("a.vpk")]),
-        (MAP_USAGE, [args == 1, arg == v("map"), arg2 == v("")]),
-        (MAP_START, [args == 2, arg == v("map"), arg2 == v("a.vpk")]),
-        (WATCH_STOP, [args == 2, arg == v("watch"), arg2 == v("stop")]),
-        (WATCH_STATUS, [args == 2, arg == v("watch"), arg2 == v("status")]),
-        (WATCH_USAGE, [args == 2, arg == v("watch"), arg2 == v("bogus")]),
+        (HELP, [args == 1, arg == v("help"), tail == v("")]),
+        (HELP_USAGE, [args == 2, arg == v("help"), tail == v("extra")]),
+        (CANCEL, [args == 1, arg == v("cancel"), tail == v("")]),
+        (CANCEL_USAGE, [args == 2, arg == v("cancel"), tail == v("extra")]),
+        (CLEAN_ALL, [args == 1, arg == v("clean"), tail == v(""),
+                     Not(operand_invalid), Not(operand_present)]),
+        (CLEAN_KEY, [args == 2, arg == v("clean"), tail == v("a.vpk"),
+                     Not(operand_invalid), operand_present]),
+        (CLEAN_USAGE, [args == 2, arg == v("clean"), tail == v("--bad"),
+                       operand_invalid]),
+        (PRUNE_ALL, [args == 1, arg == v("prune"), tail == v(""),
+                     Not(operand_invalid), Not(operand_present)]),
+        (PRUNE_KEY, [args == 2, arg == v("prune"), tail == v("a.vpk"),
+                     Not(operand_invalid), operand_present]),
+        (PRUNE_USAGE, [args == 2, arg == v("prune"), tail == v("--bad"),
+                       operand_invalid]),
+        (START_ALL, [args == 0, arg == v(""), tail == v(""),
+                     Not(parse_invalid), Not(force_flag),
+                     Not(selector_present)]),
+        (START_SELECTED, [args == 2, arg == v("start"), tail == v("a.vpk"),
+                          Not(parse_invalid), Not(force_flag),
+                          selector_present]),
+        (FORCE_ALL, [args == 1, arg == v("force"), tail == v("")]),
+        (FORCE_SELECTED, [args == 4, arg == v("start"),
+                          tail == v("--force -- a.vpk"),
+                          Not(parse_invalid), force_flag,
+                          selector_present]),
+        (START_USAGE, [args == 2, arg == v("start"), tail == v("-bad"),
+                       parse_invalid]),
+        (WATCH_START, [args == 1, arg == v("watch"), tail == v("")]),
+        (WATCH_STOP, [args == 2, arg == v("watch"), tail == v("stop")]),
+        (WATCH_USAGE, [args == 2, arg == v("watch"), tail == v("bogus")]),
         (RESET_OK, [args == 6, arg == v("resetconf"),
-                    arg2 == v("yes do as i say")]),
+                    tail == v("yes do as i say")]),
         (RESET_REFUSED, [args == 5, arg == v("resetconf"),
-                         arg2 == v("yes do as i say")]),
-        (RELOAD, [args == 1, arg == v("reload"), arg2 == v("")]),
-        (FORCE, [args == 1, arg == v("force"), arg2 == v("")]),
-        (STATUS_ALL, [args == 1, arg == v("status"), arg2 == v("")]),
-        (STATUS_SINGLE, [args == 2, arg == v("status"), arg2 == v("a.vpk"),
-                         index_found]),
-        (STATUS_MISS, [args == 2, arg == v("status"), arg2 == v("missing"),
-                       Not(index_found)]),
-        (START, [args == 0, arg == v(""), arg2 == v("")]),
-        (UNKNOWN, [args == 1, arg == v("bogus"), arg2 == v("")]),
+                         tail == v("yes do as i say")]),
+        (RELOAD, [args == 1, arg == v("reload"), tail == v("")]),
+        (RELOAD_USAGE, [args == 2, arg == v("reload"), tail == v("extra")]),
+        (STATUS_ALL, [args == 1, arg == v("status"), tail == v(""),
+                      Not(parse_invalid), Not(watch_flag),
+                      Not(selector_present)]),
+        (STATUS_WATCH, [args == 2, arg == v("status"), tail == v("--watch"),
+                        Not(parse_invalid), watch_flag,
+                        Not(selector_present)]),
+        (STATUS_SINGLE, [args == 2, arg == v("status"), tail == v("a.vpk"),
+                         Not(parse_invalid), Not(watch_flag),
+                         selector_present, index_found]),
+        (STATUS_MISS, [args == 2, arg == v("status"), tail == v("missing"),
+                       Not(parse_invalid), Not(watch_flag),
+                       selector_present, Not(index_found)]),
+        (STATUS_USAGE, [args == 2, arg == v("status"), tail == v("-bad"),
+                        parse_invalid]),
+        (UNKNOWN, [args == 1, arg == v("bogus"), tail == v("")]),
     ]
     for value, constraints in witnesses:
         c.reachable(f"branch reachable: {BRANCH_NAMES[value]}",
@@ -221,17 +291,25 @@ def check_branch_reachability(c: Checker) -> None:
 
     # Guard behaviour that is easy to regress.
     c.prove_implies("map without key is usage, not start",
-                    [arg == v("map"), arg2 == v("")],
-                    branch == MAP_USAGE)
+                    [arg == v("map"), tail == v("")],
+                    branch == START_USAGE)
     c.prove_implies("watch invalid arg is usage, not status",
-                    [arg == v("watch"), arg2 == v("bogus")],
+                    [arg == v("watch"), tail == v("bogus")],
                     branch == WATCH_USAGE)
     c.prove_implies("resetconf incomplete is refused",
                     [arg == v("resetconf"), args == 5],
                     branch == RESET_REFUSED)
     c.prove_implies("status missing key reports no match",
-                    [arg == v("status"), arg2 != v(""), Not(index_found)],
+                    [arg == v("status"), tail != v(""), Not(index_found),
+                     Not(parse_invalid), Not(watch_flag),
+                     selector_present],
                     branch == STATUS_MISS)
+    c.prove_implies("status --watch rejects a selector as usage",
+                    [arg == v("status"), watch_flag, selector_present],
+                    branch == STATUS_USAGE)
+    c.prove_implies("help trailing words report usage",
+                    [arg == v("help"), tail != v("")],
+                    branch == HELP_USAGE)
 
 
 def main() -> int:

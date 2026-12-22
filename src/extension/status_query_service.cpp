@@ -9,14 +9,8 @@ StatusViewModel StatusQueryService::Status() const
 {
     StatusViewModel view;
     view.progress = progress_.Snapshot();
-    const auto config = config_.Snapshot();
-    if (config &&
-        view.progress.current_file < config->files.size())
-    {
-        view.current_key = SourceName(
-            config->files[static_cast<std::size_t>(view.progress.current_file)]
-                .source);
-    }
+    if (view.progress.current_key)
+        view.current_key = *view.progress.current_key;
     return view;
 }
 

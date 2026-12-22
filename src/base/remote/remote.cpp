@@ -1,8 +1,8 @@
 #include "bucket_sync/remote.h"
-#include "bucket_sync/remote/http_gateway.h"
-#include "bucket_sync/remote/json_support.h"
-#include "bucket_sync/remote/steam_details.h"
-#include "bucket_sync/remote/steam_graph.h"
+#include "http_gateway.h"
+#include "json_support.h"
+#include "steam_details.h"
+#include "steam_graph.h"
 
 #include <json.hpp>
 

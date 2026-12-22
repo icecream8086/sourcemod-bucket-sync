@@ -1,6 +1,6 @@
 #include "bucket_sync/download/job_builder.h"
 
-#include "bucket_sync/download/retry.h"
+#include "retry.h"
 #include "bucket_sync/sha256.h"
 
 #include <algorithm>
@@ -54,9 +54,10 @@ bool JobBuilder::ArchiveTreeCurrent(const SyncEntry &entry,
     if (!context_.state.HasPath() || identity.empty())
         return false;
     const std::filesystem::path target =
-        context_.targets.target(entry);
+        context_.targets.target(entry).Path();
     const StateStore::ArchiveEntry *record = context_.state.FindArchive(
-        context_.targets.state_key(target), std::string(state_key));
+        std::string(context_.targets.state_key(target).View()),
+        std::string(state_key));
     if (record == nullptr || record->key != state_key ||
         record->size != source_size || record->identity != identity)
         return false;
@@ -80,8 +81,15 @@ bool JobBuilder::ArchiveTreeCurrent(const SyncEntry &entry,
     return true;
 }
 
-bool JobBuilder::Build(std::vector<DownloadJob> &items,
-                                       std::string &error)
+Result<void> JobBuilder::Build(std::vector<DownloadJob> &items)
+{
+    std::string error;
+    if (!BuildImpl(items, error))
+        return Fail(error.empty() ? "cannot plan downloads" : error);
+    return {};
+}
+
+bool JobBuilder::BuildImpl(std::vector<DownloadJob> &items, std::string &error)
 {
     const SyncOptions &options = context_.config.options;
     std::vector<DownloadJob> built;
@@ -125,10 +133,11 @@ bool JobBuilder::Build(std::vector<DownloadJob> &items,
             }
             DownloadJob item;
             item.label = *key;
+            item.display_key = SourceName(entry.source);
             item.state_key = *key;
             item.archive_name =
                 std::filesystem::path(*key).filename().string();
-            item.target = context_.targets.target(entry);
+            item.target = context_.targets.target(entry).Path();
             item.sha256 = entry.sha256;
             item.extract = entry.extract;
             item.source = context_.make_source(*key);
@@ -189,6 +198,7 @@ bool JobBuilder::Build(std::vector<DownloadJob> &items,
             FetchPart &part = plan.parts[i];
             DownloadJob item;
             item.label = part.url;
+            item.display_key = SourceName(entry.source);
             // Steam CDN file_url values can be signed and rotate between
             // resolves. Use the resolver's stable identity (workshop/gamemaps
             // id) for state and dedup; the URL is only the transfer address.
@@ -274,7 +284,7 @@ bool JobBuilder::ResolveWithRetry(const RemoteUrl &url, FetchPlan &plan,
 {
     const SyncOptions &options = context_.config.options;
     const unsigned attempts = options.download.retries + 1;
-    const auto retry_deadline = std::chrono::steady_clock::now() +
+    const auto retry_deadline = context_.clock.Now() +
                                 std::chrono::seconds(options.download.retry_budget_seconds);
     unsigned attempt = 0;
     std::string last_error;
@@ -290,24 +300,25 @@ bool JobBuilder::ResolveWithRetry(const RemoteUrl &url, FetchPlan &plan,
             if (attempt >= attempts)
                 break;
             if (options.download.retry_budget_seconds > 0 &&
-                std::chrono::steady_clock::now() >= retry_deadline)
+                context_.clock.Now() >= retry_deadline)
                 break;
         }
 
-        const auto started = std::chrono::steady_clock::now();
+        const auto started = context_.clock.Now();
         Result<FetchPlan> resolved = context_.resolver->Resolve(url, context_.token);
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now() - started);
+            context_.clock.Now() - started);
         if (resolved)
         {
             plan = std::move(*resolved);
             return true;
         }
-        const std::string resolve_error = resolved.error().message;
+        const Error &failure = resolved.error();
+        const std::string resolve_error = failure.message;
         last_error = resolve_error;
         // A 404/permission failure never becomes good by retrying, even in a
         // forced run.
-        if (IsUnrecoverableError(resolve_error))
+        if (IsUnrecoverableError(failure))
         {
             error = resolve_error;
             return false;
@@ -327,11 +338,11 @@ bool JobBuilder::ResolveWithRetry(const RemoteUrl &url, FetchPlan &plan,
         if (backoff == 0)
             backoff = 1;
         if (!context_.unlimited_retry && options.download.retry_budget_seconds > 0 &&
-            std::chrono::steady_clock::now() +
+            context_.clock.Now() +
                     std::chrono::milliseconds(backoff) >=
                 retry_deadline)
             break;
-        SleepUnlessCancelled(context_.token, backoff);
+        SleepUnlessCancelled(context_.token, backoff, context_.clock);
         ++attempt;
     }
     if (last_error.empty())

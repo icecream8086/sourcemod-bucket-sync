@@ -2,6 +2,7 @@
 
 #include "bucket_sync/async.h"
 #include "bucket_sync/byte_source.h"
+#include "bucket_sync/clock.h"
 #include "bucket_sync/download/job.h"
 #include "bucket_sync/download/target_policy.h"
 #include "bucket_sync/progress.h"
@@ -25,28 +26,28 @@ class FileDownloader
 {
 public:
     using LogFn = std::function<void(std::string_view)>;
-    using ReadRangeFn = std::function<bool(ByteSource &, std::uint64_t,
-                                           std::span<std::byte>, std::string &)>;
 
     struct Context
     {
         const SyncOptions &options;
         StateStore &state;
-        OwnershipRepository *ownership = nullptr;
+        OwnershipRepository &ownership;
         const TargetPolicy &targets;
         ProgressTracker &progress;
         const CancellationToken &token;
-        ReadRangeFn read_range;
         LogFn log;
         bool unlimited_retry = false;
+        const Clock &clock = SystemClockRef();
     };
 
     explicit FileDownloader(Context context);
 
-    [[nodiscard]] bool Run(const DownloadJob &job, std::uint64_t index,
-                           std::string &error);
+    [[nodiscard]] Result<void> Run(const DownloadJob &job,
+                                   std::uint64_t index);
 
 private:
+    [[nodiscard]] bool RunImpl(const DownloadJob &job, std::uint64_t index,
+                               std::string &error);
     void Log(std::string_view message) const;
 
     Context context_;

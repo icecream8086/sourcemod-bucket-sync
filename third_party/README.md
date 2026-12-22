@@ -15,7 +15,8 @@ Only header-only libraries are allowed (no new shared objects / GLIBC symbols).
 | `tinyfsm/` | https://github.com/digint/tinyfsm | MIT | 轻量状态机 | 已编译 smoke，未接入业务 |
 | `spdlog/` | https://github.com/gabime/spdlog | MIT | 异步/多 sink 日志 | **已接入** `template_ext::AsyncLog`（worker 线程写文件，队列满丢弃） |
 | `tomlplusplus/` | https://github.com/marzer/tomlplusplus | MIT | TOML 配置/清单解析 | **已接入** `bucket_sync_core`（`TOML_EXCEPTIONS=0`） |
-| `nlohmann_json/` | https://github.com/nlohmann/json | MIT | 队列/状态持久化（JSON） | 未接入，待下载队列 |
+| `nlohmann_json/` | https://github.com/nlohmann/json | MIT | 队列/状态持久化（JSON） | 已接入 3.11.3：remote Steam JSON、state、archive manifest（薄适配在 `src/remote/json_support.h`） |
+| `tomlplusplus/` | https://github.com/marzer/tomlplusplus | MIT | TOML 配置解析 | 本地 hardening 补丁：`parse_key()` 对非法 table header 返回错误，避免 `[[[Gfilesfiles]][]` 触发断言/assumption（fuzz 回归见 `fuzz/corpus/toml/malformed_array.toml`） |
 | `tl_expected/` | https://github.com/TartanLlama/expected | CC0 | `Result<T>` 错误传播 | **已接入** `bucket_sync/result.h` |
 | `googletest/` | https://github.com/google/googletest (Debian 1.12.1 source) | BSD-3-Clause | 文件系统/破坏性操作安全测试 | **仅测试**：`bucket_sync_fs_safety_gtest`，不进扩展 |
 
@@ -35,4 +36,3 @@ AVX2/SSE 相关的 `highway`、`xsimd` **没有 vendor**：它们的运行时分
 2. 在 `third_party/README.md` 登记来源、License、用途、是否接入；
 3. 不在业务代码里直接 `#include` 整库入口除非确实使用；
 4. 升级时单独提交，跑一遍 `ctest`、`check_isa` 与 `verify`。
-

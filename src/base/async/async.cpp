@@ -13,7 +13,7 @@ ChunkPool::ChunkPool(std::size_t chunk_size, std::size_t chunk_count)
     free_.reserve(chunk_count_);
     for (std::size_t i = 0; i < chunk_count_; ++i)
     {
-        all_.emplace_back(std::make_unique<std::byte[]>(chunk_size_));
+        all_.emplace_back(chunk_size_);
         free_.push_back(i);
     }
 }
@@ -25,7 +25,7 @@ ChunkPool::ChunkBuffer ChunkPool::TryAcquire()
         return {};
     const std::size_t slot = free_.back();
     free_.pop_back();
-    return ChunkBuffer{std::span(all_[slot].get(), chunk_size_), slot};
+    return ChunkBuffer{std::span(all_[slot]), slot};
 }
 
 void ChunkPool::Release(ChunkBuffer buffer) noexcept

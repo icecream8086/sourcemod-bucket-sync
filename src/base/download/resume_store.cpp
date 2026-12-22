@@ -1,4 +1,4 @@
-#include "bucket_sync/download/resume_store.h"
+#include "resume_store.h"
 
 #include "bucket_sync/platform/file_io.h"
 
@@ -27,7 +27,7 @@ std::uint64_t ReadLe64(std::span<const std::byte, 8> in)
     return value;
 }
 
-bool ReadAt(const UniqueFd &fd, std::span<std::byte> bytes,
+bool ReadAt(const platform::FileHandle &fd, std::span<std::byte> bytes,
             std::uint64_t offset)
 {
     std::size_t done = 0;
@@ -43,7 +43,7 @@ bool ReadAt(const UniqueFd &fd, std::span<std::byte> bytes,
     return true;
 }
 
-bool WriteAt(const UniqueFd &fd, std::span<const std::byte> bytes,
+bool WriteAt(const platform::FileHandle &fd, std::span<const std::byte> bytes,
              std::uint64_t offset)
 {
     return platform::WriteAt(fd, offset, bytes).has_value();

@@ -10,7 +10,7 @@ by the extension and downloaded through the same chunk pipeline as object keys.
 | SourcePawn plugin | selects entries, prints progress; never sees URLs' credentials |
 | extension worker | parses TOML, resolves URLs, downloads, extracts |
 | `bucket_sync_remote` | URL -> `FetchPlan` (Steam API / gamemaps page) |
-| `bucket_sync_http` | libcurl transport, cookie jar, TLS |
+| `bucket_sync_http_curl` | libcurl transport behind the `bucket_sync_http` port, cookie jar, TLS |
 | `ChunkedDownloader` | ranges, `.part`, digests, retry/forced semantics |
 
 Credentials live only in `bucket_sync.toml` (or `${ENV}` expansion). No command

@@ -83,9 +83,8 @@ HttpHeaderValue(const HttpResponse &response, std::string_view name)
 // form-urlencoded value (space -> '+', unreserved characters kept).
 [[nodiscard]] std::string FormUrlEncode(std::string_view value);
 
-// Returns nullptr and sets error when the build has no libcurl support.
-[[nodiscard]] std::unique_ptr<HttpTransport>
-MakeCurlHttpTransport(std::string &error);
+// Fails when the build has no libcurl support.
+[[nodiscard]] Result<std::unique_ptr<HttpTransport>> MakeCurlHttpTransport();
 
 // libcurl is optional at link time: the factory above is still defined when
 // BUCKET_HTTP_ENABLED is off so callers never need #ifdef.

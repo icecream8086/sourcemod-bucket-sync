@@ -58,7 +58,8 @@ class RemoteResolver {
 };
 ```
 
-- `bucket_sync_http` owns the libcurl transport (static 32-bit); it is optional
+- `bucket_sync_http_curl` owns the libcurl transport (static 32-bit) behind
+  the `bucket_sync_http` port; it is optional
   at build time and the factory reports the limitation.
 - `bucket_sync_remote` implements Steam Workshop (`GetCollectionDetails` +
   batched `GetPublishedFileDetails`) and the best-effort gamemaps page/login

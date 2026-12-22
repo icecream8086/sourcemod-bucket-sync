@@ -1,8 +1,8 @@
-#include "bucket_sync/maintenance/archive_gc.h"
+#include "archive_gc.h"
 
 #include "bucket_sync/archive_manifest.h"
 #include "bucket_sync/download/target_policy.h"
-#include "bucket_sync/maintenance/fs_ops.h"
+#include "fs_ops.h"
 
 #include <filesystem>
 #include <fstream>

@@ -1,9 +1,13 @@
 #pragma once
 
+#include "bucket_sync/clock.h"
+
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <limits>
+#include <memory>
+#include <string>
 #include <string_view>
 
 namespace bucket_sync
@@ -41,6 +45,9 @@ struct ProgressSnapshot
     std::uint64_t files_total = 0;
     std::uint64_t files_done = 0;
     std::uint64_t current_file = 0; // 0-based
+    // Stable display key captured when the job starts. It must not be resolved
+    // later through a mutable config index.
+    std::shared_ptr<const std::string> current_key;
     std::uint64_t current_file_bytes_total = 0;
     std::uint64_t current_file_bytes_done = 0;
     std::uint64_t speed_bytes_per_second = 0;
@@ -70,6 +77,11 @@ struct ProgressSnapshot
 class ProgressTracker
 {
 public:
+    explicit ProgressTracker(const Clock &clock = SystemClockRef()) noexcept
+        : clock_(clock), started_(clock.Now())
+    {
+    }
+
     void Reset() noexcept
     {
         state_.store(static_cast<std::uint8_t>(SyncState::Idle), std::memory_order_relaxed);
@@ -78,9 +90,10 @@ public:
         files_total_.store(0, std::memory_order_relaxed);
         files_done_.store(0, std::memory_order_relaxed);
         current_file_.store(0, std::memory_order_relaxed);
+        current_key_.store(nullptr, std::memory_order_release);
         current_file_bytes_total_.store(0, std::memory_order_relaxed);
         current_file_bytes_done_.store(0, std::memory_order_relaxed);
-        started_ = std::chrono::steady_clock::now();
+        started_ = clock_.Now();
     }
 
     void Begin(std::uint64_t bytes_total, std::uint64_t files_total) noexcept
@@ -90,9 +103,10 @@ public:
         bytes_done_.store(0, std::memory_order_relaxed);
         files_done_.store(0, std::memory_order_relaxed);
         current_file_.store(0, std::memory_order_relaxed);
+        current_key_.store(nullptr, std::memory_order_release);
         current_file_bytes_total_.store(0, std::memory_order_relaxed);
         current_file_bytes_done_.store(0, std::memory_order_relaxed);
-        started_ = std::chrono::steady_clock::now();
+        started_ = clock_.Now();
         SetState(SyncState::Running);
     }
 
@@ -107,17 +121,24 @@ public:
         current_file_bytes_done_.fetch_add(bytes, std::memory_order_relaxed);
     }
 
-    void FileStarted(std::uint64_t index, std::uint64_t bytes) noexcept
+    void FileStarted(std::uint64_t index, std::uint64_t bytes,
+                     std::string_view key = {})
     {
-        current_file_.store(index, std::memory_order_relaxed);
-        current_file_bytes_total_.store(bytes, std::memory_order_relaxed);
         current_file_bytes_done_.store(0, std::memory_order_relaxed);
+        current_file_bytes_total_.store(bytes, std::memory_order_relaxed);
+        if (key.empty())
+            current_key_.store(nullptr, std::memory_order_release);
+        else
+            current_key_.store(std::make_shared<const std::string>(key),
+                               std::memory_order_release);
+        current_file_.store(index, std::memory_order_release);
     }
 
     // Sequential archive downloads call this: if the planning-time size was
     // stale/unknown, grow the denominator before resetting the per-file view.
     void FileStartedAdjustTotal(std::uint64_t index,
-                                std::uint64_t bytes) noexcept
+                                std::uint64_t bytes,
+                                std::string_view key = {})
     {
         const std::uint64_t done =
             bytes_done_.load(std::memory_order_relaxed);
@@ -126,7 +147,7 @@ public:
         if (done <= std::numeric_limits<std::uint64_t>::max() - bytes &&
             done + bytes > total)
             bytes_total_.store(done + bytes, std::memory_order_relaxed);
-        FileStarted(index, bytes);
+        FileStarted(index, bytes, key);
     }
 
     void FileFinished() noexcept
@@ -142,13 +163,14 @@ public:
         snapshot.bytes_done = bytes_done_.load(std::memory_order_relaxed);
         snapshot.files_total = files_total_.load(std::memory_order_relaxed);
         snapshot.files_done = files_done_.load(std::memory_order_relaxed);
-        snapshot.current_file = current_file_.load(std::memory_order_relaxed);
+        snapshot.current_file = current_file_.load(std::memory_order_acquire);
+        snapshot.current_key = current_key_.load(std::memory_order_acquire);
         snapshot.current_file_bytes_total =
             current_file_bytes_total_.load(std::memory_order_relaxed);
         snapshot.current_file_bytes_done =
             current_file_bytes_done_.load(std::memory_order_relaxed);
 
-        const auto elapsed = std::chrono::steady_clock::now() - started_;
+        const auto elapsed = clock_.Now() - started_;
         const auto seconds =
             std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
         if (seconds > 0)
@@ -167,9 +189,11 @@ private:
     std::atomic<std::uint64_t> files_total_{0};
     std::atomic<std::uint64_t> files_done_{0};
     std::atomic<std::uint64_t> current_file_{0};
+    std::atomic<std::shared_ptr<const std::string>> current_key_;
     std::atomic<std::uint64_t> current_file_bytes_total_{0};
     std::atomic<std::uint64_t> current_file_bytes_done_{0};
-    std::chrono::steady_clock::time_point started_{std::chrono::steady_clock::now()};
+    const Clock &clock_;
+    std::chrono::steady_clock::time_point started_;
 };
 
 } // namespace bucket_sync

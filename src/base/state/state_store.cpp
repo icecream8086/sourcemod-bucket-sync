@@ -1,5 +1,5 @@
 #include "bucket_sync/state_store.h"
-#include "bucket_sync/fsync.h"
+#include "fsync.h"
 
 #include <json.hpp>
 
@@ -9,22 +9,42 @@
 
 namespace bucket_sync
 {
+namespace
+{
 
-bool StateStore::Load(std::string &error)
+std::optional<std::uint64_t> JsonSize(const nlohmann::json &object,
+                                      const char *key)
+{
+    const auto it = object.find(key);
+    if (it == object.end())
+        return std::uint64_t{0};
+    if (it->is_number_unsigned())
+        return it->get<std::uint64_t>();
+    if (it->is_number_integer())
+    {
+        const auto value = it->get<std::int64_t>();
+        if (value < 0)
+            return std::nullopt;
+        return static_cast<std::uint64_t>(value);
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+Result<void> StateStore::Load()
 {
     files_.clear();
     if (path_.empty())
-        return true;
+        return {};
     std::error_code ec;
     if (!std::filesystem::exists(path_, ec))
-        return true;
+        return {};
 
     std::ifstream in(path_);
     if (!in)
-    {
-        error = "cannot read state: " + path_.string();
-        return false;
-    }
+        return Fail(ErrorKind::Io,
+                    "cannot read state: " + path_.string());
     try
     {
         nlohmann::json json;
@@ -32,17 +52,18 @@ bool StateStore::Load(std::string &error)
         if (!json.is_object() || (json.value("version", 0) != 1 &&
                                   json.value("version", 0) != 2) ||
             !json.contains("files") || !json["files"].is_object())
-        {
-            error = "invalid state format: " + path_.string();
-            return false;
-        }
+            return Fail(ErrorKind::InvalidArgument,
+                        "invalid state format: " + path_.string());
         for (const auto &[dest, value] : json["files"].items())
         {
             if (!value.is_object())
                 continue;
             Entry entry;
             entry.key = value.value("key", std::string());
-            entry.size = value.value("size", std::uint64_t{0});
+            const auto size = JsonSize(value, "size");
+            if (!size)
+                continue;
+            entry.size = *size;
             entry.sha256 = value.value("sha256", std::string());
             if (!entry.key.empty() && entry.size > 0 && entry.sha256.size() == 64)
                 files_[dest] = std::move(entry);
@@ -57,7 +78,10 @@ bool StateStore::Load(std::string &error)
                     return std::nullopt;
                 ArchiveEntry archive;
                 archive.key = value.value("key", std::string());
-                archive.size = value.value("size", std::uint64_t{0});
+                const auto archive_size = JsonSize(value, "size");
+                if (!archive_size)
+                    return std::nullopt;
+                archive.size = *archive_size;
                 archive.identity = value.value("identity", std::string());
                 archive.managed_files =
                     value.value("managed_files", false);
@@ -68,7 +92,10 @@ bool StateStore::Load(std::string &error)
                     if (!file.is_object())
                         continue;
                     ArchiveFile record;
-                    record.size = file.value("size", std::uint64_t{0});
+                    const auto file_size = JsonSize(file, "size");
+                    if (!file_size)
+                        continue;
+                    record.size = *file_size;
                     record.sha256 = file.value("sha256", std::string());
                     record.directory = file.value("directory", false);
                     if (record.directory)
@@ -106,19 +133,19 @@ bool StateStore::Load(std::string &error)
                     archives_[dest] = std::move(entries);
             }
         }
-        return true;
+        return {};
     }
     catch (const std::exception &ex)
     {
-        error = "invalid state JSON: " + std::string(ex.what());
-        return false;
+        return Fail(ErrorKind::InvalidArgument,
+                    "invalid state JSON: " + std::string(ex.what()));
     }
 }
 
-bool StateStore::Save(std::string &error) const
+Result<void> StateStore::Save() const
 {
     if (path_.empty())
-        return true;
+        return {};
     nlohmann::json json;
     json["version"] = 2;
     json["files"] = nlohmann::json::object();
@@ -153,29 +180,25 @@ bool StateStore::Save(std::string &error) const
     {
         std::ofstream out(temp, std::ios::trunc);
         if (!out)
-        {
-            error = "cannot write state: " + temp.string();
-            return false;
-        }
+            return Fail(ErrorKind::Io,
+                        "cannot write state: " + temp.string());
         out << json.dump(2) << '\n';
         if (!out)
-        {
-            error = "cannot flush state: " + temp.string();
-            return false;
-        }
+            return Fail(ErrorKind::Io,
+                        "cannot flush state: " + temp.string());
     }
     std::error_code ec;
-    if (!FsyncFile(temp, error))
-        return false;
+    Result<void> synced = FsyncFile(temp);
+    if (!synced)
+        return Fail(synced.error());
     std::filesystem::rename(temp, path_, ec);
     if (ec)
-    {
-        error = "cannot replace state: " + ec.message();
-        return false;
-    }
-    if (!FsyncDirectory(path_, error))
-        return false;
-    return true;
+        return Fail(ErrorKind::Io,
+                    "cannot replace state: " + ec.message());
+    synced = FsyncDirectory(path_);
+    if (!synced)
+        return Fail(synced.error());
+    return {};
 }
 
 bool StateStore::Match(const std::string &dest, const std::string &key,

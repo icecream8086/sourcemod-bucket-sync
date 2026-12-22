@@ -2,8 +2,8 @@
 
 #include "bucket_sync/archive_manifest.h"
 #include "bucket_sync/download/target_policy.h"
-#include "bucket_sync/maintenance/archive_gc.h"
-#include "bucket_sync/maintenance/fs_ops.h"
+#include "archive_gc.h"
+#include "fs_ops.h"
 #include "bucket_sync/ownership_repository.h"
 #include "bucket_sync/sha256.h"
 #include "bucket_sync/state_store.h"
@@ -47,7 +47,7 @@ Result<CleanPlan> PlanClean(const SyncConfig &config)
     TargetPolicy targets(config);
     for (const SyncEntry &entry : config.files)
     {
-        const std::filesystem::path target = targets.target(entry);
+        const std::filesystem::path target = targets.target(entry).Path();
         plan.configured_targets.insert(target.lexically_normal());
         if (entry.extract != ExtractMode::None)
             plan.configured_archive_keys.insert(SourceName(entry.source));
@@ -66,6 +66,9 @@ Result<PrunePlan> PlanPrune(const SyncConfig &config)
                     "prune plan requires a game root");
     PrunePlan plan;
     plan.config = config;
+    std::erase_if(plan.config.files, [](const SyncEntry &entry) {
+        return !entry.sync;
+    });
     return plan;
 }
 
@@ -102,7 +105,7 @@ MaintenanceReport ExecuteClean(
     removed += reclaimed;
     for (const SyncEntry &entry : config.files)
     {
-        const std::filesystem::path target = targets.target(entry);
+        const std::filesystem::path target = targets.target(entry).Path();
         if (entry.destination.kind == DestinationKind::File)
         {
             // File destinations own the sidecars next to the target file.
@@ -187,7 +190,9 @@ MaintenanceReport ExecutePrune(const PrunePlan &plan,
 
     for (const SyncEntry &entry : config.files)
     {
-        const std::filesystem::path target = targets.target(entry);
+        if (!entry.sync)
+            continue;
+        const std::filesystem::path target = targets.target(entry).Path();
         if (entry.destination.kind == DestinationKind::File)
         {
             std::error_code ec;
@@ -474,56 +479,5 @@ std::string MaintenanceReport::Summary() const
     }
     return text;
 }
-
-MaintenanceReport CleanupPartialFilesReport(
-    const SyncConfig &config,
-    const std::function<bool(std::string_view)> &still_configured)
-{
-    const Result<CleanPlan> plan = PlanClean(config);
-    if (!plan)
-    {
-        MaintenanceReport report;
-        report.issues.push_back(
-            {MaintenanceIssueKind::Other, "clean plan", plan.error().Format()});
-        return report;
-    }
-    OwnershipUnitOfWork ownership(
-        OwnershipRepository(config.options.state_path));
-    Result<void> opened = ownership.Open();
-    if (!opened)
-    {
-        MaintenanceReport report;
-        report.issues.push_back(
-            {MaintenanceIssueKind::StateManifest, "state",
-             opened.error().Format()});
-        return report;
-    }
-    return ExecuteClean(*plan, ownership, still_configured);
-}
-
-MaintenanceReport PruneDownloadedFilesReport(const SyncConfig &config)
-{
-    const Result<PrunePlan> plan = PlanPrune(config);
-    if (!plan)
-    {
-        MaintenanceReport report;
-        report.issues.push_back(
-            {MaintenanceIssueKind::Other, "prune plan", plan.error().Format()});
-        return report;
-    }
-    OwnershipUnitOfWork ownership(
-        OwnershipRepository(config.options.state_path));
-    Result<void> opened = ownership.Open();
-    if (!opened)
-    {
-        MaintenanceReport report;
-        report.issues.push_back(
-            {MaintenanceIssueKind::StateManifest, "state",
-             opened.error().Format()});
-        return report;
-    }
-    return ExecutePrune(*plan, ownership);
-}
-
 
 } // namespace bucket_sync

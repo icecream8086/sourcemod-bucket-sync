@@ -9,9 +9,10 @@ FLAGS=(-std=c++20 -Wall -Wextra -Wpedantic -Wconversion -Wshadow
        -Wdangling -Wdangling-gsl -Wreturn-stack-address
        -Warray-bounds -Warray-bounds-pointer-arithmetic
        -Wconditional-uninitialized
-       -D_GLIBCXX_ASSERTIONS -fstack-protector-strong
-       -fstrict-flex-arrays=3
-       -Werror)
+        -D_GLIBCXX_ASSERTIONS -fstack-protector-strong
+        -fstrict-flex-arrays=3
+        -fstack-clash-protection -fcf-protection=full
+        -Werror)
 # Legacy C-array/pointer code is not ready for -Wunsafe-buffer-usage globally;
 # new modules can opt in explicitly.
 if [ "${STRICT_UNSAFE_BUFFER:-0}" = "1" ]; then

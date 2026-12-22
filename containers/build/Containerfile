@@ -130,8 +130,8 @@ RUN --mount=type=cache,target=/download-cache,sharing=shared \
     }; \
     mkdir -p /opt/archive-deps/src; \
     cd /opt/archive-deps/src; \
-    fetch "zlib-${ZLIB_VERSION}.tar.gz" \
-        "https://zlib.net/fossils/zlib-${ZLIB_VERSION}.tar.gz" "${ZLIB_SHA256}"; \
+fetch "zlib-${ZLIB_VERSION}.tar.gz" \
+    "https://github.com/madler/zlib/releases/download/v${ZLIB_VERSION}/zlib-${ZLIB_VERSION}.tar.gz" "${ZLIB_SHA256}"; \
     tar xzf "zlib-${ZLIB_VERSION}.tar.gz"; \
     cd "zlib-${ZLIB_VERSION}"; \
     CFLAGS="-m32 -fPIC -O2" ./configure --static --prefix=/opt/archive-deps; \

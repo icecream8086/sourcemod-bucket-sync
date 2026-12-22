@@ -109,6 +109,7 @@ void AsyncLog::Log(LogLevel level, std::string_view message) noexcept
     catch (...)
     {
         // Logging must never unwind through an engine callback.
+        return;
     }
 }
 
@@ -122,6 +123,7 @@ void AsyncLog::Flush() noexcept
     }
     catch (...)
     {
+        return;
     }
 }
 }

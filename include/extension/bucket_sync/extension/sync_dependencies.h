@@ -21,10 +21,11 @@ struct RemoteConfig;
 // OpenDAL, libcurl or the Steam resolver directly.
 struct SyncDependencies
 {
-    using BackendFactory = std::function<std::unique_ptr<StorageBackend>(
-        const StorageConfig &, std::string &)>;
+    using BackendFactory =
+        std::function<Result<std::unique_ptr<StorageBackend>>(
+            const StorageConfig &)>;
     using HttpFactory =
-        std::function<std::unique_ptr<HttpTransport>(std::string &)>;
+        std::function<Result<std::unique_ptr<HttpTransport>>()>;
     using ResolverFactory = std::function<std::unique_ptr<RemoteResolver>(
         HttpTransport &, RemoteConfig, std::function<void(std::string_view)>)>;
     using OwnershipFactory =

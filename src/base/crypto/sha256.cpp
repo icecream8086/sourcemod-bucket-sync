@@ -90,9 +90,10 @@ std::string Sha256::Hex(std::span<const std::byte> digest)
     out.reserve(digest.size() * 2);
     for (const std::byte value : digest)
     {
-        const auto byte = std::to_integer<unsigned>(value);
-        out.push_back(kHex[byte >> 4]);
-        out.push_back(kHex[byte & 0x0f]);
+        const unsigned int byte =
+            static_cast<unsigned int>(std::to_integer<unsigned>(value));
+        out.push_back(kHex[byte >> 4u]);
+        out.push_back(kHex[byte & 0x0fu]);
     }
     return out;
 }
@@ -107,7 +108,7 @@ std::string Sha256::FileHex(const std::string &path, std::string &error)
     }
 
     Sha256 hasher;
-    std::array<char, 64 * 1024> buffer{};
+    std::array<char, std::size_t{64} * 1024u> buffer{};
     while (in)
     {
         in.read(buffer.data(), buffer.size());

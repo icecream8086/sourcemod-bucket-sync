@@ -1,6 +1,6 @@
 #pragma once
 
-#include "bucket_sync/unique_fd.h"
+#include "bucket_sync/platform/file_io.h"
 
 #include <array>
 #include <condition_variable>
@@ -29,7 +29,7 @@ public:
     [[nodiscard]] bool Sync(std::string &error);
 
 private:
-    UniqueFd fd_;
+    platform::FileHandle fd_;
 };
 
 // Optional fast-start marker: a bit is set only after data and digest were
@@ -48,7 +48,7 @@ public:
     [[nodiscard]] bool Sync(std::string &error);
 
 private:
-    UniqueFd fd_;
+    platform::FileHandle fd_;
     std::vector<std::uint8_t> bitmap_;
 };
 
@@ -81,9 +81,9 @@ private:
 [[nodiscard]] bool IsZeroDigest(const ChunkDigest &digest);
 
 // Positional IO used by the chunk verifier and the stores above.
-[[nodiscard]] bool ReadAt(const UniqueFd &fd, std::span<std::byte> data,
+[[nodiscard]] bool ReadAt(const platform::FileHandle &fd, std::span<std::byte> data,
                           std::uint64_t offset);
-[[nodiscard]] bool WriteAt(const UniqueFd &fd, std::span<const std::byte> data,
+[[nodiscard]] bool WriteAt(const platform::FileHandle &fd, std::span<const std::byte> data,
                            std::uint64_t offset);
 
 } // namespace bucket_sync

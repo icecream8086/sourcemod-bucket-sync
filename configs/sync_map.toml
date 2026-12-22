@@ -25,7 +25,8 @@
 #   如果要字面量 %XX，在 bucket_sync.toml 设 filename_encoding = "raw"。
 #
 # sync
-#   true（默认）下载；false 保留条目但跳过。适合临时停用，不必注释掉。
+#   true（默认）下载；false 保留条目但跳过下载，且不会被 sync prune 删除。
+#   适合临时停用，不必注释掉；其残留仍由 sync clean 按既有规则清理。
 #
 # sha256
 #   可选。64 位十六进制；配置后下载完成会强校验，不匹配保留旧文件。

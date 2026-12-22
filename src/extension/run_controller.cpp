@@ -1,13 +1,20 @@
 #include "bucket_sync/extension/run_controller.h"
 
 #include "bucket_sync/async.h"
+#include "bucket_sync/event_sink.h"
 
 #include <utility>
 
 namespace bucket_sync
 {
 
-int RunController::Start(WorkerPool &pool, ProgressTracker &progress,
+void RunController::PublishProgress(const ProgressTracker &progress) const
+{
+    if (events_ != nullptr)
+        events_->Publish(ProgressEvent{progress.Snapshot()});
+}
+
+int RunController::Start(TaskExecutor &pool, ProgressTracker &progress,
                          bool forced,
                          std::function<void(CancellationToken &)> job,
                          ExceptionHandler on_exception)
@@ -23,7 +30,7 @@ int RunController::Start(WorkerPool &pool, ProgressTracker &progress,
     token_ = std::make_shared<CancellationToken>();
     const std::shared_ptr<CancellationToken> token = token_;
 
-    if (!pool.TrySubmit([this, token, job = std::move(job),
+    if (!pool.Submit([this, token, job = std::move(job),
                          progress_ptr = &progress,
                          on_exception = std::move(on_exception)](
                             CancellationToken &) {
@@ -43,19 +50,21 @@ int RunController::Start(WorkerPool &pool, ProgressTracker &progress,
         forced_ = false;
         token_.reset();
         progress.SetState(SyncState::Failed);
+        PublishProgress(progress);
         return -1;
     }
+    PublishProgress(progress);
     return 1;
 }
 
-int RunController::BeginMaintenance(WorkerPool &pool, std::function<void()> job,
+int RunController::BeginMaintenance(TaskExecutor &pool, std::function<void()> job,
                                     ExceptionHandler on_exception)
 {
     std::lock_guard lock(mutex_);
     if (state_ != State::Idle)
         return -1;
     state_ = State::Maintenance;
-    if (!pool.TrySubmit([this, job = std::move(job),
+    if (!pool.Submit([this, job = std::move(job),
                          on_exception = std::move(on_exception)](
                             CancellationToken &) {
             RunGuarded("maintenance job", job,
@@ -78,6 +87,7 @@ bool RunController::Cancel(ProgressTracker &progress)
     if (token_)
         token_->RequestCancel();
     progress.SetState(SyncState::Cancelling);
+    PublishProgress(progress);
     return true;
 }
 
@@ -93,6 +103,7 @@ RunController::OnPlayerJoined(ProgressTracker &progress)
     if (token_)
         token_->RequestCancel();
     progress.SetState(SyncState::Cancelling);
+    PublishProgress(progress);
     return PlayerJoin::Cancel;
 }
 
