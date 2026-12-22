@@ -1,0 +1,4 @@
+[[files]]
+key = "maps/a.vpk"
+dest = "left4dead2/addons/"
+extract = "auto"

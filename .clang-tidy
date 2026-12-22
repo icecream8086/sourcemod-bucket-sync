@@ -4,11 +4,14 @@ Checks: >-
   bugprone-unhandled-self-assignment,
   bugprone-use-after-move,
   bugprone-unchecked-optional-access,
+  bugprone-dangling-handle,
+  bugprone-implicit-widening-of-multiplication-result,
+  bugprone-invalid-enum-default-initialization,
   clang-analyzer-core.*,
   clang-analyzer-cplusplus.*,
   clang-analyzer-deadcode.*,
   clang-analyzer-security.*,
   clang-analyzer-unix.*
-WarningsAsErrors: ''
+WarningsAsErrors: '*'
 HeaderFilterRegex: '^(include|src)/.*'
 FormatStyle: none

@@ -2081,8 +2081,7 @@ void TestPruneRemoteDirectory()
           "prune-remote: no removal error");
 
     StateStore state(config.options.state_path);
-    std::string state_error;
-    Check(state.Load(state_error), "prune-remote: manifest readable");
+    Check(static_cast<bool>(state.Load()), "prune-remote: manifest readable");
     Check(state.Entries().empty(),
           "prune-remote: recorded entries erased after prune");
 }

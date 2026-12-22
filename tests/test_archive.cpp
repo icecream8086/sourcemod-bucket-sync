@@ -661,9 +661,8 @@ int main()
                 TestOwnership(config));
             const auto group_result = group_downloader.Run();
             bucket_sync::StateStore state(config.options.state_path);
-            std::string state_error;
             const auto *records =
-                state.Load(state_error)
+                state.Load()
                     ? state.FindArchives("addons/shared")
                     : nullptr;
             const bool both = records != nullptr && records->size() == 2 &&
@@ -681,7 +680,7 @@ int main()
                      "keep";
             if (!ok)
                 std::cerr << "group shared target failed: "
-                          << (group_result ? state_error
+                          << (group_result ? std::string("state manifest unreadable")
                                            : group_result.error().Format())
                           << '\n';
         }

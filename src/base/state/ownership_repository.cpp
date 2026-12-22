@@ -12,9 +12,13 @@ Result<StateStore> OwnershipRepository::LoadState() const
         return Fail(ErrorKind::InvalidArgument,
                     "ownership state path is empty");
     StateStore state(state_path_);
-    std::string error;
-    if (!state.Load(error))
-        return Fail(ErrorKind::Io, "cannot read state manifest: " + error);
+    Result<void> loaded = state.Load();
+    if (!loaded)
+    {
+        Error error = loaded.error();
+        error.message = "cannot read state manifest: " + error.message;
+        return Fail(std::move(error));
+    }
     return state;
 }
 
@@ -23,9 +27,13 @@ Result<void> OwnershipRepository::SaveState(const StateStore &state) const
     if (!HasPath())
         return Fail(ErrorKind::InvalidArgument,
                     "ownership state path is empty");
-    std::string error;
-    if (!state.Save(error))
-        return Fail(ErrorKind::Io, "cannot write state manifest: " + error);
+    Result<void> saved = state.Save();
+    if (!saved)
+    {
+        Error error = saved.error();
+        error.message = "cannot write state manifest: " + error.message;
+        return Fail(std::move(error));
+    }
     return {};
 }
 

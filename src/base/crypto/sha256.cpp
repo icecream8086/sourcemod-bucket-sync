@@ -107,7 +107,7 @@ std::string Sha256::FileHex(const std::string &path, std::string &error)
     }
 
     Sha256 hasher;
-    std::array<char, 64 * 1024> buffer{};
+    std::array<char, std::size_t{64} * 1024u> buffer{};
     while (in)
     {
         in.read(buffer.data(), buffer.size());

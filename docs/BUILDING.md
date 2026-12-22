@@ -10,6 +10,17 @@ Sanitizer builds automatically force shared libstdc++:
 static libstdc++ + ASan can hang in the loader. With the default clang wrapper,
 install its ASan runtime (`libclang_rt.asan*`) or configure sanitizers with GCC
 (`-DCMAKE_CXX_COMPILER=/usr/bin/g++ -DCMAKE_C_COMPILER=/usr/bin/gcc`).
+Sanitizers compile with `-fno-sanitize-recover=all`; a UBSan diagnostic therefore
+fails the test instead of allowing a green exit. On 32-bit clang builds pass
+`-DCMAKE_EXE_LINKER_FLAGS=-lgcc` for the static 32-bit libuv archive.
+
+Optimized Linux clang/GCC Release builds define `_FORTIFY_SOURCE=3` (Debug and
+sanitizer builds stay unfortified). The extension bundle build checks that the
+linked artifact contains the stack-protector fail symbol and `__*_chk` FORTIFY
+wrappers. The 64-bit TSan job needs `setarch x86_64 -R` and an unconfined
+seccomp profile in a rootless container to make the shadow-memory layout usable.
+TSan is unsupported on i386, so it is a 64-bit core-thread job with archive and
+HTTP disabled; see [SECURITY-GATES.md](SECURITY-GATES.md) for the coverage limits.
 
 Bounds safety is enforced with `-Wunsafe-buffer-usage` for project sources and
 tests (download/archive/http/state, VPK, SHA, distance). Vendored third-party

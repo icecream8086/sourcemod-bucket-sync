@@ -40,4 +40,7 @@ sudo apt-get install qemu-user
 bash scripts/qemu_matrix.sh build          # 旧/新 CPU 模型矩阵
 ```
 
-CI 同时跑：`arch: native/32` × `avx2: ON/OFF`、sanitizer、`check_isa`、QEMU 矩阵。
+当前 CI 门禁：32 位 host Release（archive/HTTP 开启）、32 位 ASan/UBSan
+（archive/HTTP 开启）、64 位 TSan（archive/HTTP 关闭，核心线程路径）；
+`check_isa` 与 QEMU 矩阵目前是手工验证，不是 blocking gate。实际覆盖与
+第三方未插桩边界见 [SECURITY-GATES.md](SECURITY-GATES.md)。

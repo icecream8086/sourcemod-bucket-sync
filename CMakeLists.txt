@@ -35,6 +35,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 option(TEMPLATE_BUILD_EXTENSION "Build the SourceMod extension target (needs SM/HL2 SDK)" ON)
 option(TEMPLATE_BUILD_TESTS "Build host-side tests" ON)
 option(TEMPLATE_BUILD_BENCH "Build host-side benchmark" ON)
+option(TEMPLATE_BUILD_FUZZERS "Build libFuzzer fuzz targets (Clang only)" OFF)
 option(TEMPLATE_EXT_ASYNC_LOG "Compile AsyncLog into the extension target" OFF)
 option(TEMPLATE_DISABLE_AVX2 "Compile the AVX2 variant as scalar fallback" OFF)
 option(TEMPLATE_ALLOW_UNSAFE_ISA_FLAGS "Allow -march=native/-mavx* in global flags" OFF)
@@ -113,8 +114,18 @@ if(NOT "${TEMPLATE_SANITIZE}" STREQUAL "")
         set(TEMPLATE_STATIC_LIBSTDCXX OFF CACHE BOOL
             "Link libstdc++ statically (recommended for game extensions)" FORCE)
     endif()
-    add_compile_options(-fsanitize=${TEMPLATE_SANITIZE} -fno-omit-frame-pointer)
+    add_compile_options(-fsanitize=${TEMPLATE_SANITIZE} -fno-omit-frame-pointer
+                        -fno-sanitize-recover=all)
     add_link_options(-fsanitize=${TEMPLATE_SANITIZE})
+endif()
+
+# Fortified libc calls are only meaningful in optimized builds. Apply to all
+# Linux clang/GCC targets (including the extension); Debug and sanitizer builds
+# stay unfortified so runtime diagnostics are not redirected through wrappers.
+if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU"
+   AND "${TEMPLATE_SANITIZE}" STREQUAL ""
+   AND CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo|MinSizeRel)$")
+    add_compile_definitions(_FORTIFY_SOURCE=3)
 endif()
 
 function(template_warnings target)
@@ -754,6 +765,67 @@ if(TEMPLATE_BUILD_TESTS)
                 $<TARGET_FILE:template_tests>
         DEPENDS template_tests
         COMMENT "Auditing baseline functions for ISA instructions")
+endif()
+
+if(TEMPLATE_BUILD_FUZZERS)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "TEMPLATE_BUILD_FUZZERS requires Clang (libFuzzer)")
+    endif()
+    set(BUCKET_FUZZ_FLAGS -fsanitize=fuzzer,address,undefined
+        -fno-sanitize-recover=all -fno-omit-frame-pointer)
+
+    add_executable(bucket_sync_fuzz_json fuzz/fuzz_json.cpp)
+    target_include_directories(bucket_sync_fuzz_json PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/remote")
+    target_include_directories(bucket_sync_fuzz_json SYSTEM PRIVATE
+        third_party/nlohmann_json/include)
+    target_link_libraries(bucket_sync_fuzz_json PRIVATE bucket_sync_contracts)
+    target_compile_options(bucket_sync_fuzz_json PRIVATE ${BUCKET_FUZZ_FLAGS})
+    target_link_options(bucket_sync_fuzz_json PRIVATE
+        -fsanitize=fuzzer,address,undefined)
+    template_warnings(bucket_sync_fuzz_json)
+
+    add_executable(bucket_sync_fuzz_url_codec
+        fuzz/fuzz_url_codec.cpp
+        src/base/codec/url_codec.cpp
+        third_party/ada/ada.cpp)
+    target_include_directories(bucket_sync_fuzz_url_codec PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/base/codec")
+    target_include_directories(bucket_sync_fuzz_url_codec SYSTEM PRIVATE
+        third_party/ada)
+    target_link_libraries(bucket_sync_fuzz_url_codec PRIVATE bucket_sync_contracts)
+    target_compile_options(bucket_sync_fuzz_url_codec PRIVATE ${BUCKET_FUZZ_FLAGS})
+    target_link_options(bucket_sync_fuzz_url_codec PRIVATE
+        -fsanitize=fuzzer,address,undefined)
+    template_warnings(bucket_sync_fuzz_url_codec)
+
+    add_executable(bucket_sync_fuzz_vpk
+        fuzz/fuzz_vpk.cpp
+        src/base/vpk/vpk.cpp)
+    target_include_directories(bucket_sync_fuzz_vpk PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/base/vpk")
+    target_link_libraries(bucket_sync_fuzz_vpk PRIVATE bucket_sync_contracts)
+    target_compile_options(bucket_sync_fuzz_vpk PRIVATE ${BUCKET_FUZZ_FLAGS})
+    target_link_options(bucket_sync_fuzz_vpk PRIVATE
+        -fsanitize=fuzzer,address,undefined)
+    template_warnings(bucket_sync_fuzz_vpk)
+
+    add_executable(bucket_sync_fuzz_toml
+        fuzz/fuzz_toml.cpp
+        src/base/config/config.cpp
+        src/base/codec/url_codec.cpp
+        third_party/ada/ada.cpp)
+    target_include_directories(bucket_sync_fuzz_toml PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/base/codec")
+    target_include_directories(bucket_sync_fuzz_toml SYSTEM PRIVATE
+        third_party/tomlplusplus/include
+        third_party/ada)
+    target_link_libraries(bucket_sync_fuzz_toml PRIVATE bucket_sync_contracts)
+    target_compile_definitions(bucket_sync_fuzz_toml PRIVATE TOML_EXCEPTIONS=0)
+    target_compile_options(bucket_sync_fuzz_toml PRIVATE ${BUCKET_FUZZ_FLAGS})
+    target_link_options(bucket_sync_fuzz_toml PRIVATE
+        -fsanitize=fuzzer,address,undefined)
+    template_warnings(bucket_sync_fuzz_toml)
 endif()
 
 if(TEMPLATE_BUILD_BENCH)

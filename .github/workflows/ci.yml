@@ -88,6 +88,127 @@ jobs:
               ctest --test-dir /tmp/build --output-on-failure
             '
 
+  host-asan-ubsan:
+    name: host tests (ASan + UBSan, archive + HTTP)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build project image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: containers/build/Containerfile
+          load: true
+          tags: bucket-build:sanitizer-ci
+          cache-from: type=gha,scope=bucket-build
+          cache-to: type=gha,mode=max,scope=bucket-build
+
+      - name: Configure, build and test with ASan + UBSan
+        run: |
+          docker run --rm \
+            -v "$PWD:/work" \
+            -w /work \
+            bucket-build:sanitizer-ci \
+            bash -lc '
+              set -e
+              cmake -S . -B /tmp/build-san -G Ninja \
+                -DCMAKE_BUILD_TYPE=Debug \
+                -DTEMPLATE_ARCH=32 \
+                -DTEMPLATE_BUILD_EXTENSION=OFF \
+                -DTEMPLATE_BUILD_TESTS=ON \
+                -DTEMPLATE_BUILD_BENCH=OFF \
+                -DTEMPLATE_CXX_STANDARD=20 \
+                -DTEMPLATE_SANITIZE=address,undefined \
+                -DCMAKE_EXE_LINKER_FLAGS=-lgcc \
+                -DBUCKET_ENABLE_ARCHIVE=ON \
+                -DBUCKET_ENABLE_HTTP=ON
+              cmake --build /tmp/build-san -j2
+              ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+              UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+              ctest --test-dir /tmp/build-san --output-on-failure
+            '
+        # The prebuilt third-party libraries are not ASan-instrumented yet;
+        # this job instruments every project translation unit and records the
+        # third-party coverage limit in docs/SECURITY-GATES.md.
+
+      - name: Fuzz smoke (JSON adapter + URL codec)
+        run: |
+          docker run --rm \
+            -v "$PWD:/work" \
+            -w /work \
+            bucket-build:sanitizer-ci \
+            bash -lc '
+              set -e
+              cmake -S /work -B /tmp/build-fuzz -G Ninja \
+                -DCMAKE_BUILD_TYPE=Debug \
+                -DCMAKE_CXX_COMPILER=clang++ \
+                -DTEMPLATE_ARCH=32 \
+                -DTEMPLATE_BUILD_EXTENSION=OFF \
+                -DTEMPLATE_BUILD_TESTS=OFF \
+                -DTEMPLATE_BUILD_BENCH=OFF \
+                -DTEMPLATE_BUILD_FUZZERS=ON \
+                -DBUCKET_ENABLE_ARCHIVE=OFF \
+                -DBUCKET_ENABLE_HTTP=OFF
+              cmake --build /tmp/build-fuzz -j2
+              cp -r /work/fuzz/corpus /tmp/corpus
+              /tmp/build-fuzz/bucket_sync_fuzz_json \
+                /tmp/corpus/json -runs=2000 -max_total_time=10
+              /tmp/build-fuzz/bucket_sync_fuzz_url_codec \
+                /tmp/corpus/url_codec -runs=2000 -max_total_time=10
+              /tmp/build-fuzz/bucket_sync_fuzz_vpk \
+                /tmp/corpus/vpk -runs=2000 -max_total_time=10
+              /tmp/build-fuzz/bucket_sync_fuzz_toml \
+                /tmp/corpus/toml -runs=2000 -max_total_time=10
+            '
+
+  host-tsan:
+    name: host tests (TSan, core threads)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build project image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: containers/build/Containerfile
+          load: true
+          tags: bucket-build:tsan-ci
+          cache-from: type=gha,scope=bucket-build
+          cache-to: type=gha,mode=max,scope=bucket-build
+
+      - name: Configure, build and test with TSan
+        run: |
+          docker run --rm \
+            --security-opt seccomp=unconfined \
+            -v "$PWD:/work" \
+            -w /work \
+            bucket-build:tsan-ci \
+            bash -lc '
+              set -e
+              cmake -S . -B /tmp/build-tsan -G Ninja \
+                -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+                -DTEMPLATE_ARCH=64 \
+                -DTEMPLATE_BUILD_EXTENSION=OFF \
+                -DTEMPLATE_BUILD_TESTS=ON \
+                -DTEMPLATE_BUILD_BENCH=OFF \
+                -DTEMPLATE_CXX_STANDARD=20 \
+                -DTEMPLATE_SANITIZE=thread \
+                -DBUCKET_ENABLE_ARCHIVE=OFF \
+                -DBUCKET_ENABLE_HTTP=OFF \
+                -DBUCKET_LIBUV_LIBRARY=/usr/lib/x86_64-linux-gnu/libuv.so.1
+              cmake --build /tmp/build-tsan -j2
+              TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1 \
+                setarch x86_64 -R ctest --test-dir /tmp/build-tsan --output-on-failure
+            '
+        # 64-bit host needed: Clang does not support TSan on i386. archive/HTTP
+        # are off in this job because the prebuilt static stacks are 32-bit.
+
   plugin:
     name: plugin (${{ matrix.os }})
     strategy:

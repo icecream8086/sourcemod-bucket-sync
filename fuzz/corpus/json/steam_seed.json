@@ -1,0 +1,1 @@
+{"response":{"publishedfiledetails":[{"publishedfileid":"123","result":1,"file_url":"https://example.invalid/maps/a%20b.vpk","filename":"a b.vpk","file_size":"42","title":"seed","file_type":0,"sortorder":1,"children":[{"publishedfileid":"456","sortorder":2}]}]}}

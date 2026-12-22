@@ -38,6 +38,8 @@ cmake -S "$here" -B "$build/cmake" -G Ninja \
     -DSM_SDK_DIR="$SM_SDK_DIR" \
     -DHL2SDK_DIR="$HL2SDK_DIR"
 cmake --build "$build/cmake" --target template_ext check_glibc check_abi -j2
+bash "$here/scripts/check_hardening.sh" \
+    "$build/cmake/bucket_sync.ext.2.l4d2.so"
 
 mkdir -p "$out/addons/sourcemod/extensions"
 cp "$build/cmake/bucket_sync.ext.2.l4d2.so" "$out/addons/sourcemod/extensions/"

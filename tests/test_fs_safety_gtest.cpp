@@ -90,7 +90,7 @@ protected:
         const std::string key = record.key;
         state.UpdateArchive(dest_key, key, std::move(record));
         std::string error;
-        ASSERT_TRUE(state.Save(error)) << error;
+        ASSERT_TRUE(state.Save());
     }
 
     void WriteManifestRecord(std::string dest, std::string key,
@@ -162,7 +162,7 @@ TEST_F(FsSafetyTest, StateLoadsLegacySingleArchiveRecord)
 
     StateStore state(config_.options.state_path);
     std::string error;
-    ASSERT_TRUE(state.Load(error)) << error;
+    ASSERT_TRUE(state.Load());
     const auto *records = state.FindArchives("addons");
     ASSERT_NE(records, nullptr);
     EXPECT_EQ(records->size(), 1u);
@@ -423,7 +423,7 @@ TEST_F(FsSafetyTest, CleanPlanIsReadOnlyUntilExecute)
 
     StateStore state(config_.options.state_path);
     std::string error;
-    ASSERT_TRUE(state.Load(error)) << error;
+    ASSERT_TRUE(state.Load());
     ArchiveManifestStore manifests(
         ArchiveManifestDirectory(config_.options.state_path));
     maintenance_internal::OrphanArchivePlan plan;
@@ -554,14 +554,13 @@ TEST_F(FsSafetyTest, CleanRemovesOrphanArchiveRecord)
     orphan.identity = "etag:old";
     orphan.managed_files = true;
     state.UpdateArchive("addons/gone", orphan.key, std::move(orphan));
-    std::string save_error;
-    ASSERT_TRUE(state.Save(save_error)) << save_error;
+    ASSERT_TRUE(state.Save());
 
     std::string error;
     (void)CleanLegacyCompat(config_, error);
 
     StateStore after(config_.options.state_path);
-    ASSERT_TRUE(after.Load(save_error)) << save_error;
+    ASSERT_TRUE(after.Load());
     EXPECT_EQ(after.FindArchive("addons/gone", "packs/gone.tar.zst"), nullptr);
 }
 
@@ -642,8 +641,7 @@ TEST_F(FsSafetyTest, RemotePruneRemovesOnlyRecordedParts)
                  std::string(64, '0'));
     state.Update("addons/shared/p2.bin", "https://cdn.test/p2.bin", 3,
                  std::string(64, '0'));
-    std::string save_error;
-    ASSERT_TRUE(state.Save(save_error)) << save_error;
+    ASSERT_TRUE(state.Save());
 
     std::string error;
     const std::size_t removed = PruneLegacyCompat(config_, error);

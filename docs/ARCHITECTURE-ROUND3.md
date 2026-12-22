@@ -94,9 +94,9 @@ negative cases, so a broken rule cannot silently pass.
 
 ## Remaining follow-ups
 
-1. The former private helpers `fsync`, `vpk` and `url_codec` now return
-   `Result`; lower-level persistence/planning helpers (`StateStore::Load/Save`,
-   archive manifest writers, resume/digest stores, publishers and maintenance
+1. The former private helpers `fsync`, `vpk`, `url_codec` and
+   `StateStore::Load/Save` now return `Result`; lower-level planning helpers
+   (archive manifest writers, resume/digest stores, publishers and maintenance
    plan functions) still use `bool + std::string&` internally and adapt at
    their callers. They already sit beside their implementations and can be
    migrated incrementally without reopening public headers.

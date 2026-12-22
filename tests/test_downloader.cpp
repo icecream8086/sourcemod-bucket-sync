@@ -784,10 +784,8 @@ int TestRemoteCollectionPrune()
         return Fail("remote prune removed the shared directory");
 
     StateStore state(config.options.state_path);
-    std::string state_error;
-    if (!state.Load(state_error))
+    if (!state.Load())
     {
-        std::cerr << "state error: " << state_error << '\n';
         return Fail("state manifest unreadable after prune");
     }
     if (!state.Entries().empty())

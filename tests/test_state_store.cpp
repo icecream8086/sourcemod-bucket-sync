@@ -15,15 +15,14 @@ int main()
     const fs::path path = dir / "state.json";
 
     bucket_sync::StateStore store(path);
-    std::string error;
-    if (!store.Load(error) || !error.empty())
+    if (!store.Load())
         return 1;
     store.Update("addons/a.vpk", "maps/a.vpk", 3, std::string(64, 'a'));
-    if (!store.Save(error))
+    if (!store.Save())
         return 1;
 
     bucket_sync::StateStore loaded(path);
-    if (!loaded.Load(error))
+    if (!loaded.Load())
         return 1;
     if (!loaded.Match("addons/a.vpk", "maps/a.vpk", 3, std::string(64, 'a')))
         return 1;
@@ -47,7 +46,7 @@ int main()
         bad << "{not json";
     }
     bucket_sync::StateStore broken(path);
-    if (broken.Load(error) || error.empty())
+    if (broken.Load())
         return 1;
 
     fs::remove_all(dir, ec);

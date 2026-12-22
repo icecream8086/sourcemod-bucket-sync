@@ -368,7 +368,7 @@ std::optional<SyncConfig> LoadConfig(const std::filesystem::path &path,
     config.options.download.threads = static_cast<unsigned>(*threads);
 
     auto chunk = ResolveUint(*sync, "chunk_size", "BUCKET_SYNC_CHUNK_SIZE",
-                             8u * 1024u * 1024u, error);
+                             std::uint64_t{8} * 1024u * 1024u, error);
     if (!chunk || *chunk == 0)
     {
         if (!chunk)
@@ -429,9 +429,9 @@ std::optional<SyncConfig> LoadConfig(const std::filesystem::path &path,
 
     auto archive_queue = ResolveUint(
         *sync, "archive_queue_bytes", "BUCKET_SYNC_ARCHIVE_QUEUE_BYTES",
-        4u * 1024u * 1024u, error);
-    if (!archive_queue || *archive_queue < 64u * 1024u ||
-        *archive_queue > 256u * 1024u * 1024u)
+        std::uint64_t{4} * 1024u * 1024u, error);
+    if (!archive_queue || *archive_queue < std::uint64_t{64} * 1024u ||
+        *archive_queue > std::uint64_t{256} * 1024u * 1024u)
     {
         if (!archive_queue)
             return std::nullopt;

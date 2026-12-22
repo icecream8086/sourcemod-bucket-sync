@@ -1,5 +1,6 @@
 #pragma once
 
+#include "bucket_sync/result.h"
 #include "bucket_sync/strong_keys.h"
 
 #include <cstdint>
@@ -58,8 +59,8 @@ public:
 
     // Missing file is not an error (first run). Malformed JSON is an error and
     // leaves the in-memory store empty; callers then re-download.
-    [[nodiscard]] bool Load(std::string &error);
-    [[nodiscard]] bool Save(std::string &error) const;
+    [[nodiscard]] Result<void> Load();
+    [[nodiscard]] Result<void> Save() const;
 
     [[nodiscard]] bool Match(const std::string &dest, const std::string &key,
                              std::uint64_t size, const std::string &sha256) const;

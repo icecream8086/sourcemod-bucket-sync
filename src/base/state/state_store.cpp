@@ -10,21 +10,19 @@
 namespace bucket_sync
 {
 
-bool StateStore::Load(std::string &error)
+Result<void> StateStore::Load()
 {
     files_.clear();
     if (path_.empty())
-        return true;
+        return {};
     std::error_code ec;
     if (!std::filesystem::exists(path_, ec))
-        return true;
+        return {};
 
     std::ifstream in(path_);
     if (!in)
-    {
-        error = "cannot read state: " + path_.string();
-        return false;
-    }
+        return Fail(ErrorKind::Io,
+                    "cannot read state: " + path_.string());
     try
     {
         nlohmann::json json;
@@ -32,10 +30,8 @@ bool StateStore::Load(std::string &error)
         if (!json.is_object() || (json.value("version", 0) != 1 &&
                                   json.value("version", 0) != 2) ||
             !json.contains("files") || !json["files"].is_object())
-        {
-            error = "invalid state format: " + path_.string();
-            return false;
-        }
+            return Fail(ErrorKind::InvalidArgument,
+                        "invalid state format: " + path_.string());
         for (const auto &[dest, value] : json["files"].items())
         {
             if (!value.is_object())
@@ -106,19 +102,19 @@ bool StateStore::Load(std::string &error)
                     archives_[dest] = std::move(entries);
             }
         }
-        return true;
+        return {};
     }
     catch (const std::exception &ex)
     {
-        error = "invalid state JSON: " + std::string(ex.what());
-        return false;
+        return Fail(ErrorKind::InvalidArgument,
+                    "invalid state JSON: " + std::string(ex.what()));
     }
 }
 
-bool StateStore::Save(std::string &error) const
+Result<void> StateStore::Save() const
 {
     if (path_.empty())
-        return true;
+        return {};
     nlohmann::json json;
     json["version"] = 2;
     json["files"] = nlohmann::json::object();
@@ -153,37 +149,25 @@ bool StateStore::Save(std::string &error) const
     {
         std::ofstream out(temp, std::ios::trunc);
         if (!out)
-        {
-            error = "cannot write state: " + temp.string();
-            return false;
-        }
+            return Fail(ErrorKind::Io,
+                        "cannot write state: " + temp.string());
         out << json.dump(2) << '\n';
         if (!out)
-        {
-            error = "cannot flush state: " + temp.string();
-            return false;
-        }
+            return Fail(ErrorKind::Io,
+                        "cannot flush state: " + temp.string());
     }
     std::error_code ec;
     Result<void> synced = FsyncFile(temp);
     if (!synced)
-    {
-        error = synced.error().message;
-        return false;
-    }
+        return Fail(synced.error());
     std::filesystem::rename(temp, path_, ec);
     if (ec)
-    {
-        error = "cannot replace state: " + ec.message();
-        return false;
-    }
+        return Fail(ErrorKind::Io,
+                    "cannot replace state: " + ec.message());
     synced = FsyncDirectory(path_);
     if (!synced)
-    {
-        error = synced.error().message;
-        return false;
-    }
-    return true;
+        return Fail(synced.error());
+    return {};
 }
 
 bool StateStore::Match(const std::string &dest, const std::string &key,
